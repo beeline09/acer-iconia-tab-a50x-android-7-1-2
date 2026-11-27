@@ -1,5 +1,5 @@
 ui_print("- AOSP 7.1.2 picasso (beeline09)");
-ui_print("- Kernel 3.8.13.28-digetx-thor #19");
+ui_print("- Kernel 3.8.13.28-digetx-thor");
 ui_print("");
 run_program("/sbin/umount", "/system");
 format("ext4", "EMMC", "/dev/block/mmcblk0p3", "/system", "wipe");

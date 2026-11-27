@@ -1,18 +1,24 @@
 # Android 7.1.2 для Acer Iconia Tab A500/A501 (picasso, NVIDIA Tegra 2)
 
 **Единый репозиторий: ядро + device trees + патчи платформы + vendor + инструменты.**
-Всё, что нужно для самостоятельной сборки прошивки Nougat для планшета 2011 года —
-в одном клоне. Magisk (root без NEON) — отдельный репозиторий
+Всё для самостоятельной сборки прошивки Nougat для планшета 2011 года — в одном клоне;
+проприетарные файлы извлекаются с планшета. Magisk (root без NEON) — отдельный репозиторий
 [magisk-picasso-noNEON](https://github.com/beeline09/magisk-picasso-noNEON).
 
-**Проверено на устройстве**: чистый цикл «клон → build-all → zip → прошивка» (13.11.2026) —
-загрузка, Wi-Fi, Bluetooth; набор из 245 CA-сертификатов установлен обновлением поверх
-работающей системы (27.11.2026), все контрольные сайты открываются.
+**База — официальная AOSP `android-7.1.2_r8`.** `setup.sh` превращает её в дерево прошивки:
+по одному патчу на проект (27 патчей — правки порта), device-деревья, hardware, vendor
+и четыре проекта, которых нет в манифесте AOSP.
 
-**Датчики** (акселерометр, гироскоп, ориентация, свет; автоповорот и автояркость): модуль
-`sensors.tegra.so` с `libakm.so` проверен на устройстве (27.11.2026), в опубликованный zip
-пока не входит. Компас даёт верные показания после калибровки движением («восьмёрка» ~20 с);
-на неподвижном планшете сразу после загрузки показывает около нуля, а сообщаемая точность
+**Проверено** (28.11.2026): сборка из чистого клона на чистом дереве r8 даёт ту же систему,
+что установлена на устройстве, — 1866 из 1878 общих файлов совпадают байт-в-байт, остальные
+отличаются только датой и путём сборки, идентификаторами сборки и строками версий; ядро —
+те же конфигурация, набор символов и DTB, что у проверенного на устройстве. Сверх
+установленной версии добавлены датчики (`sensors.tegra.so`, `libakm.so`, объявление компаса).
+На устройстве работают: загрузка, Wi-Fi, Bluetooth, звук, тач, GL, все сайты (245 корней CA),
+датчики (акселерометр, гироскоп, ориентация, свет), автоповорот, автояркость.
+
+**Компас** даёт верные показания после калибровки движением («восьмёрка» ~20 с); на
+неподвижном планшете сразу после загрузки показывает около нуля, а сообщаемая точность
 всегда 0 — так устроен этот HAL.
 
 ## Что здесь
@@ -21,30 +27,28 @@
 acer-iconia-tab-a50x-android-7-1-2/
 ├── setup.sh                  ← подготовка дерева AOSP — запускать из корня AOSP
 ├── build-all.sh              ← полный конвейер: ядро → система → CWM-zip
-├── extract-blobs.sh          ← извлечение проприетарных блобов с планшета (1 раз)
-├── picasso.xml               ← local_manifest (опционально)
+├── extract-blobs.sh          ← проприетарные файлы с планшета (1 раз)
 ├── device/
-│   ├── acer/picasso/         ← device tree (BoardConfig, init.rc, Wi-Fi, 105 сертификатов)
+│   ├── acer/picasso/         ← device tree (BoardConfig, init.rc, Wi-Fi, +105 сертификатов)
 │   └── samsung/p4-common/    ← платформа Tegra 2 (decatf)
+├── vendor/
+│   ├── acer/picasso/         ← make-файлы вендора Acer (сами файлы — extract-blobs.sh)
+│   └── decatf/               ← открытые компоненты: webview, Launcher3, busybox, addon.d
 ├── kernel/acer/picasso/      ← ЯДРО 3.8.13.28 (Thor/digetx + бэкпорты для 7.1)
-│   └── build.sh              ← host-tools GCC10+ фикс включён, DTB-склейка
+│   └── build.sh              ← host-tools (фикс GCC 10+) включены, DTB-склейка
 ├── hardware/
 │   ├── broadcom/             ← драйверы Wi-Fi/BT bcmdhd (исходники)
 │   └── libhardware_legacy/   ← Wi-Fi HAL (wifi_set_mode)
-├── vendor/decatf/            ← открытые компоненты: webview 54МБ, Launcher3, busybox, addon.d
-├── patches/                  ← ПОЛНЫЕ diff «чистый android-7.1.2_r8 → рабочее дерево»
-│   ├── patches-bionic.patch     ← paths.h (_PATH_BSHELL2), libc
-│   ├── patches-build.patch      ← MALLOC_IMPL, kernel.mk, kati/soong гэпы
-│   ├── patches-frameworks.patch ← SystemUI/QS, projekt/OMS, GL, bootanimation, wifi_setMode
-│   ├── patches-libcore.patch
-│   ├── patches-packages.patch   ← 11 apps + DeskClock gen/BuildConfig
-│   └── patches-system.patch     ← BT BCM4329B1, fs_mgr, sepolicy ics_blob_file
+├── patches/                  ← по одному патчу на проект (27): полный diff
+│   │                            «чистый android-7.1.2_r8 → прошивка»
+│   └── bionic.patch, frameworks__base.patch, system__bt.patch, …
 ├── aosp-gaps/                ← проекты, которые repo sync «молча пропускает»
-│   ├── build/kati, build/soong, build/blueprint
-│   ├── external/v8 (WebView JS-движок, 246МБ), external/lld
-│   └── frameworks/opt/emoji, inputconnectioncommon, packages/apps/Phone, system/nvram...
+│   └── build/kati, soong, blueprint, external/v8, lld, …
+├── aosp-extra/               ← проектов нет в манифесте AOSP, но они входят в прошивку:
+│   └── packages/apps/Browser, external/busybox, external/libjaunt,
+│       external/arm-tcg (транслятор NEON для mediadrmserver)
 └── tools/
-    ├── build-kernel.sh       ← сборка ядра (GCC 4.8 из prebuilts)
+    ├── blobs.py              ← список проприетарных файлов из make-файлов, проверка, извлечение
     ├── make-full-zip.py      ← CWM update-zip (все требования старого рекавери)
     ├── update-binary         ← edify-интерпретатор (ОБЯЗАТЕЛЕН для этого CWM)
     ├── META-INF/updater-script ← установочный скрипт (fixperms ДО запуска!)
@@ -59,14 +63,14 @@ acer-iconia-tab-a50x-android-7-1-2/
 | ОС | Linux x86_64 (Ubuntu 20.04+; WSL2 подходит) | case-sensitive FS |
 | Диск | 250 ГБ | AOSP ~45 ГБ + out ~50 ГБ + ccache |
 | RAM | 16 ГБ | jack съедает много |
-| JDK | **8** | НЕ 9+; `~/jdk8-old` или apt install openjdk-8-jdk |
+| JDK | **8** | НЕ 9+; `apt install openjdk-8-jdk` или каталог `~/jdk8-old` |
 
 ## Подготовка окружения (один раз)
 
 ### 1. JDK 8
 ```bash
 sudo apt install openjdk-8-jdk
-# или отдельный каталог ~/jdk8-old — build-all.sh подхватит
+# или отдельный каталог ~/jdk8-old — build-all.sh найдёт его сам
 ```
 
 ### 2. AOSP android-7.1.2_r8
@@ -75,12 +79,18 @@ mkdir ~/aosp && cd ~/aosp
 repo init -u https://android.googlesource.com/platform/manifest -b android-7.1.2_r8 --depth=1
 repo sync -j4          # НЕ -j20: Google отдаёт HTTP 429
 ```
+Если часть проектов не докачалась — `setup.sh` разложит недостающее из `aosp-gaps/`.
 
-### 3. Блобы (проприетарные, НЕ в репо)
-Нужен планшет с рабочей прошивкой + root:
+### 3. Проприетарные файлы (НЕ в репо)
+Нужен планшет с уже установленной этой прошивкой (например, из опубликованного zip) и adb:
 ```bash
-./extract-blobs.sh       # → vendor/acer/picasso/proprietary/
+./extract-blobs.sh ~/aosp       # → ~/aosp/vendor/acer/picasso/proprietary/
 ```
+80 файлов: графика и мультимедиа NVIDIA, GPS, прошивки Wi-Fi/Bluetooth, HAL датчиков
+и подсветки. Отдельного списка нет — `tools/blobs.py` выводит его из make-файлов
+`vendor/acer/picasso`. Пока файлов нет, `setup.sh` останавливается и перечисляет недостающее.
+Файлы датчиков необязательны: на планшете с прошивкой, выпущенной до 28.11.2026, их нет —
+тогда сборка получится без датчиков.
 
 ### 4. Клон этого репо
 ```bash
@@ -92,7 +102,7 @@ git clone https://github.com/beeline09/acer-iconia-tab-a50x-android-7-1-2.git
 ### Всё одной командой
 ```bash
 cd acer-iconia-tab-a50x-android-7-1-2
-./build-all.sh ~/aosp    # → picasso-71-a50x-full.zip (~40-60 мин с ccache)
+./build-all.sh ~/aosp        # → picasso-71-a50x-full.zip (~40 мин с ccache), журнал build-all.log
 ```
 
 ### По шагам
@@ -104,10 +114,10 @@ export PATH=~/aosp/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin:$PATH
 
 # 2) Подготовка дерева
 cd ~/aosp
-/path/to/repo/setup.sh              # device + patches + hardware + vendor + gaps
+/path/to/repo/setup.sh              # device-деревья, патчи, hardware, vendor, aosp-gaps, aosp-extra
 
 # 3) Система
-export JAVA_HOME=~/jdk8-old
+export JAVA_HOME=<путь к JDK 8>
 export PATH=$JAVA_HOME/bin:$PWD/prebuilts/python/linux-x86/2.7.5/bin:$PATH
 export USE_CCACHE=1 CCACHE_DIR=~/ccache
 source build/envsetup.sh
@@ -119,45 +129,48 @@ make -j$(nproc)
 # 4) Сертификаты (conscrypt затирает PRODUCT_COPY_FILES)
 cp device/acer/picasso/cacerts/* out/target/product/picasso/system/etc/security/cacerts/
 
-# 5) CWM-zip
+# 5) CWM-zip (boot.img берётся из out/)
 python3 /path/to/repo/tools/make-full-zip.py ~/aosp my-rom.zip
 ```
 
 ## Установка
 
 1. CWM Recovery → install → файл из **`/sdcard/0/Download/`**
-2. Скрипт: format /system (wipe) → система (1867 файлов) → симлинки → fixperms → dd boot
+2. Скрипт: format /system (wipe) → система → симлинки → fixperms → dd boot
 3. Root: отдельным zip'ом [magisk-picasso-noNEON](https://github.com/beeline09/magisk-picasso-noNEON)
 
-## Подводные камни (ВСЕ пройдены на живом устройстве)
+## Подводные камни
 
 | Проблема | Решение здесь |
 |---|---|
 | NEON на Tegra 2 → SIGILL | только vfpv3-d16; для Magisk см. его репо |
 | GCC 10+ yylloc | предсобранные host-tools в kernel/scripts/ |
-| Ядро не собирать внутри AOSP | PREBUILT_KERNEL: build-all.sh подкладывает zImage-final |
-| repo sync «successfully» без 22 проектов | aosp-gaps/ — раскладываются setup.sh |
-| v8/*.mk скрыты .gitignore | force-add в aosp-gaps |
-| DeskClock BuildConfig | gen/BuildConfig.java в patches-packages |
-| CWM abort: zip-флаги | python-zipfile, flags 0x0, БЕЗ подписи, update-binary первый |
-| CWM abort: нет update-binary | tools/update-binary (edify ELF) в zip |
-| vendor/decatf потерян | в репо как каталог (webview, Launcher3, busybox) |
+| Ядро не собирать внутри AOSP | PREBUILT_KERNEL: build-all.sh собирает ядро отдельно и подкладывает zImage-final |
+| repo sync «successfully» без части проектов | aosp-gaps/ — раскладываются setup.sh |
+| Browser, busybox, libjaunt, arm-tcg нет в манифесте AOSP | aosp-extra/ — раскладываются setup.sh |
+| `setup.sh`: «ПРОПРИЕТАРНЫХ ФАЙЛОВ НЕТ» | не выполнен extract-blobs.sh — нужен планшет с этой прошивкой |
+| `setup.sh`: «патч не применился» | дерево AOSP не чистое android-7.1.2_r8 — пересинхронизируйте |
+| при добавлении проекта в репо часть файлов «не добавляется» | их скрывает .gitignore самого проекта (busybox `Config.in`) — `git add -f` |
+| v8/*.mk скрыты .gitignore | при правке aosp-gaps — `git add -f` |
 | cacerts затёрты conscrypt | пост-шаг cp в build-all.sh |
 | Wi-Fi HAL wifi_set_mode | hardware/libhardware_legacy в репо |
-| внешние .gitignore прячут файлы от git apply | setup.sh чистит каталоги патчей с -x |
+| CWM abort: zip-флаги | python-zipfile, flags 0x0, БЕЗ подписи, update-binary первый |
+| CWM abort: нет update-binary | tools/update-binary (edify ELF) в zip |
 
 ## Что работает
 
 UI 1280×800, тач, звук, Wi-Fi BCM4329, Bluetooth+A2DP, все сайты (245 корней),
-root через Magisk-noNEON, TRIM eMMC, GL-диспетчеризация.
+root через Magisk-noNEON, TRIM eMMC, GL-диспетчеризация, датчики (акселерометр,
+гироскоп, ориентация, свет), автоповорот, автояркость.
 
 ## Благодарности
 
 - [**ThinkTwice**](https://github.com/ThinkTwice) (Thor), [**digetx**](https://github.com/digetx) — TegraOwners, ядро 3.8.13.28
-- [**decatf**](https://github.com/decatf) — p4-common 7.1.2, device trees, vendor компоненты
+- [**decatf**](https://github.com/decatf) — p4-common 7.1.2, device trees, vendor компоненты, libjaunt
+- [**LineageOS**](https://www.lineageos.org/) — Browser; [**OmniROM**](https://omnirom.org/) — сборка busybox
 - [**topjohnwu**](https://github.com/topjohnwu) — Magisk
 
 ## Лицензии
 
-Ядро GPL-2; device trees, патчи, vendor — Apache-2.0 (AOSP). Блобы извлекаются
-с устройства каждым владельцем.
+Ядро GPL-2; device trees, патчи, vendor — Apache-2.0 (AOSP). Проприетарные файлы
+извлекаются с устройства каждым владельцем.

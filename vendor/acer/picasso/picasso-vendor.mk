@@ -3,8 +3,12 @@ PRODUCT_PACKAGES += libEGL_tegra
 # PICASSO: libGLESv1_CM_tegra.so is a symlink to /system/lib/glv*tegra.so (device/acer/picasso/Android.mk)
 # PICASSO: libGLESv2_tegra.so is a symlink to /system/lib/glv*tegra.so (device/acer/picasso/Android.mk)
 PRODUCT_PACKAGES += lights.picasso
-PRODUCT_PACKAGES += sensors.tegra
-PRODUCT_PACKAGES += libakm
+# Датчики ставятся, только когда их файлы извлечены с планшета: в прошивках, выпущенных до
+# 28.11.2026, их не было, и взять эти два файла можно не с каждого устройства. Всё, что стоит
+# внутри этого условия, tools/blobs.py считает необязательным.
+ifneq (,$(wildcard vendor/acer/picasso/proprietary/lib/hw/sensors.tegra.so))
+PRODUCT_PACKAGES += sensors.tegra libakm
+endif
 PRODUCT_PACKAGES += libardrv_dynamic
 PRODUCT_PACKAGES += libcgdrv
 PRODUCT_PACKAGES += libmllite
