@@ -49,7 +49,8 @@ echo "  cacerts: $(ls "$AOSP/out/target/product/picasso/system/etc/security/cace
 
 # ---------- ЭТАП 4: CWM zip ----------
 echo "--- [4/4] CWM update-zip (python-zipfile, flags 0x0, update-binary)"
-python3 "$SCRIPT_DIR/tools/make-full-zip.py" "$AOSP" "$SCRIPT_DIR/kernel/acer/picasso/zImage-final" "$OUTZIP" \
+# boot.img для zip собирается AOSP из подложенного ядра (см. этап 3)
+python3 "$SCRIPT_DIR/tools/make-full-zip.py" "$AOSP" "$OUTZIP" \
   || { echo FATAL_ZIP; exit 1; }
 
 echo "=== [$(date '+%F %T')] BUILD-ALL COMPLETE: $OUTZIP ==="

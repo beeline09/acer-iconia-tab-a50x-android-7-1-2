@@ -1,0 +1,5 @@
+# Proprietary files are extracted from the device (extract-blobs.sh);
+# only the makefiles are tracked.
+proprietary/bin/
+proprietary/etc/
+proprietary/lib/

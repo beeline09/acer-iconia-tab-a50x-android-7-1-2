@@ -16,19 +16,12 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/wifi/bcm4329.cal:system/etc/wifi/bcm4329.cal \
     $(LOCAL_PATH)/idc/atmel-maxtouch.idc:system/usr/idc/atmel-maxtouch.idc
 
-# Wi-Fi firmware is a device-extracted Broadcom blob (not distributable in trees).
-# Drop fw_bcm4329.bin into device/acer/picasso/wifi/ (adb pull from the old ROM)
-# and it gets installed automatically.
-ifneq (,$(wildcard $(LOCAL_PATH)/wifi/fw_bcm4329.bin))
+# Phase 2 (from live device): wifi fw/BT, keylayout, terminal, adb over network
+# Wi-Fi/BT firmware is proprietary and lives with the other vendor blobs.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/wifi/fw_bcm4329.bin:system/etc/firmware/fw_bcm4329.bin
-endif
-
-# Phase 2 (from live device): wifi fw/nvram/BT, keylayout, terminal, adb over network
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/wifi/fw_bcmdhd.bin:system/vendor/firmware/fw_bcmdhd.bin \
-    $(LOCAL_PATH)/wifi/fw_bcmdhd_apsta.bin:system/vendor/firmware/fw_bcmdhd_apsta.bin \
-    $(LOCAL_PATH)/wifi/bcm4329.hcd:system/etc/firmware/bcm4329.hcd \
+    vendor/acer/picasso/proprietary/etc/firmware/fw_bcmdhd.bin:system/vendor/firmware/fw_bcmdhd.bin \
+    vendor/acer/picasso/proprietary/etc/firmware/fw_bcmdhd_apsta.bin:system/vendor/firmware/fw_bcmdhd_apsta.bin \
+    vendor/acer/picasso/proprietary/etc/firmware/bcm4329.hcd:system/etc/firmware/bcm4329.hcd \
     $(LOCAL_PATH)/keylayout/gpio-keys.kl:system/usr/keylayout/gpio-keys.kl
 
 # Root terminal on device (userdebug su) and network adb (USB port is dead)
