@@ -5,8 +5,9 @@
 в одном клоне. Magisk (root без NEON) — отдельный репозиторий
 [magisk-picasso-noNEON](https://github.com/beeline09/magisk-picasso-noNEON).
 
-**Проверено на устройстве 13.11.2026**: чистый цикл «клон → build-all → zip → прошивка» —
-загрузка, Wi-Fi, Bluetooth, все сайты (233 CA-сертификата).
+**Проверено на устройстве**: чистый цикл «клон → build-all → zip → прошивка» (13.11.2026) —
+загрузка, Wi-Fi, Bluetooth; набор из 245 CA-сертификатов установлен обновлением поверх
+работающей системы (27.11.2026), все контрольные сайты открываются.
 
 ## Что здесь
 
@@ -17,7 +18,7 @@ acer-iconia-tab-a50x-android-7-1-2/
 ├── extract-blobs.sh          ← извлечение проприетарных блобов с планшета (1 раз)
 ├── picasso.xml               ← local_manifest (опционально)
 ├── device/
-│   ├── acer/picasso/         ← device tree (BoardConfig, init.rc, Wi-Fi, 93 сертификата)
+│   ├── acer/picasso/         ← device tree (BoardConfig, init.rc, Wi-Fi, 105 сертификатов)
 │   └── samsung/p4-common/    ← платформа Tegra 2 (decatf)
 ├── kernel/acer/picasso/      ← ЯДРО 3.8.13.28 (Thor/digetx + бэкпорты для 7.1)
 │   └── build.sh              ← host-tools GCC10+ фикс включён, DTB-склейка
@@ -141,7 +142,7 @@ python3 /path/to/repo/tools/make-full-zip.py ~/aosp my-rom.zip
 
 ## Что работает
 
-UI 1280×800, тач, звук, Wi-Fi BCM4329, Bluetooth+A2DP, все сайты (233 корня),
+UI 1280×800, тач, звук, Wi-Fi BCM4329, Bluetooth+A2DP, все сайты (245 корней),
 root через Magisk-noNEON, TRIM eMMC, GL-диспетчеризация.
 
 ## Благодарности
