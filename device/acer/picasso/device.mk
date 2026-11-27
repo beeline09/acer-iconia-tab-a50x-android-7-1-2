@@ -72,6 +72,11 @@ PRODUCT_COPY_FILES += \
 # init.environ.rc (system/core) - workaround for the ICS-era tegra blobs.
 PRODUCT_PACKAGES += libnullguard
 
+# PICASSO: compass feature (AK8975 behind the MPU3050, served by the
+# sensors.tegra HAL). p4-common declares gyroscope, accelerometer and light only.
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.sensor.compass.xml:system/etc/permissions/android.hardware.sensor.compass.xml
+
 # PICASSO: 256 MB zram swap
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init/zram.rc:system/etc/init/zram.rc \

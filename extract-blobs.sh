@@ -19,6 +19,12 @@ done
 adb pull /system/lib/hw/gralloc.tegra.so $OUT/lib/hw/ 2>/dev/null || true
 adb pull /system/lib/hw/lights.picasso.so $OUT/lib/hw/ 2>/dev/null || true
 
+# Датчики (Invensense MPL поверх MPU3050): HAL + библиотеки; libakm.so HAL грузит по имени
+adb pull /system/lib/hw/sensors.tegra.so $OUT/lib/hw/ 2>/dev/null || true
+for f in libakm.so libmllite.so libmlplatform.so libmpl.so; do
+  adb pull /system/lib/$f $OUT/lib/ 2>/dev/null || true
+done
+
 # Multimedia (NVIDIA nvmm)
 for f in $(adb shell ls /system/lib/libnv*.so | tr -d '\r'); do
   adb pull $f $OUT/lib/ 2>/dev/null || true
