@@ -71,7 +71,7 @@ echo "  aosp-gaps: разложены"
 
 # 1c. Проекты, которых нет в манифесте AOSP, но которые входят в прошивку
 #     (Browser, busybox, libjaunt из дерева decatf): раскладываются целиком из aosp-extra/
-EXTRA_LIST="packages/apps/Browser external/busybox external/libjaunt"
+EXTRA_LIST="packages/apps/Browser external/busybox external/libjaunt external/arm-tcg"
 for g in $EXTRA_LIST; do
   if [ -d "$SCRIPT_DIR/aosp-extra/$g" ]; then
     mkdir -p "$(dirname "$g")"

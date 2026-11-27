@@ -1,0 +1,7 @@
+glib-genmarshal
+glib-mkenums
+gmarshal.strings
+gobject-query
+testgobject
+libgobject-gdb.py
+makefile.msc
