@@ -36,42 +36,6 @@
 
 int warn_no_part = 1; /*This is ugly: should make genhd removable media aware*/
 
-/* PICASSO PORT: the A500 eMMC carries NO on-disk partition table (LBA0 is
- * random data; the layout is passed to the kernel by the bootloader via
- * vendor ATAGS, which the ICS recovery and CM12.1 kernels parse but this
- * kernel does not).  Bake in the exact table, verified live from the sysfs
- * per-partition start and size attributes on the device.  Guarded by the
- * exact disk name and capacity so it can never touch another disk. */
-static int picasso_partition(struct parsed_partitions *state)
-{
-	char dname[BDEVNAME_SIZE];
-	static const struct { sector_t from; sector_t size; } tbl[] = {
-		{    15360,    10240 },	/* p1 */
-		{    25600,    16384 },	/* p2 boot (CM12.1 primary slot) */
-		{    41984,  1228800 },	/* p3 system */
-		{  1270784,  2506752 },	/* p4 cache */
-		{  3777536,     8192 },	/* p5 */
-		{  3785728,   204800 },	/* p6 flexrom */
-		{  3990528,    20480 },	/* p7 */
-		{  4011008, 121028608 },	/* p8 data */
-	};
-	int i;
-
-	disk_name(state->bdev->bd_disk, 0, dname);
-	printk(KERN_ERR "PICASSO PART: %s scan: capacity=%lu\n",
-		dname, get_capacity(state->bdev->bd_disk));
-	if (strncmp(dname, "mmcblk0", 7) != 0)
-		return 0;
-	if (get_capacity(state->bdev->bd_disk) != 125040640)
-		return 0;
-
-	printk(KERN_ERR "PICASSO PART: baked-in table applied to %s\n", dname);
-	for (i = 0; i < ARRAY_SIZE(tbl); i++)
-		put_partition(state, i + 1, tbl[i].from, tbl[i].size);
-	strlcat(state->pp_buf, "\n", PAGE_SIZE);
-	return 1;
-}
-
 static int (*check_part[])(struct parsed_partitions *) = {
 	/*
 	 * Probe partition formats with tables at disk address 0
@@ -139,7 +103,6 @@ static int (*check_part[])(struct parsed_partitions *) = {
 #ifdef CONFIG_SYSV68_PARTITION
 	sysv68_partition,
 #endif
-	picasso_partition,		/* PICASSO PORT: bootloader-passed layout */
 	NULL
 };
 

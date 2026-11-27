@@ -95,7 +95,10 @@
  ************************************************************/
 #include <linux/crc32.h>
 #include <linux/ctype.h>
+#include <linux/genhd.h>
+#include <linux/major.h>
 #include <linux/math64.h>
+#include <linux/of.h>
 #include <linux/slab.h>
 #include "check.h"
 #include "efi.h"
@@ -112,6 +115,52 @@ force_gpt_fn(char *str)
 	return 1;
 }
 __setup("gpt", force_gpt_fn);
+
+/* PICASSO PORT: the Acer bootloader keeps the only readable copy of the eMMC
+ * partition table in the alternate GPT header and announces the LBA of that
+ * header on its command line as "gpt_sector=<n>".  This kernel is built with
+ * CONFIG_CMDLINE_FORCE, so the bootloader command line never reaches the
+ * __setup handlers above.  The decompressor does store it in the device tree
+ * (/chosen/bootargs), which is where it is read from here instead.
+ * Not __initdata because partition tables can be rescanned after init.
+ */
+#define GPT_SECTOR_PARAM	"gpt_sector="
+
+/* How many sectors at the end of an eMMC/SD device are searched for a valid
+ * alternate GPT header when the bootloader gave no usable LBA. */
+#define GPT_TAIL_SCAN_SECTORS	256
+
+static int is_mmc_disk(struct parsed_partitions *state)
+{
+	return state->bdev->bd_disk->major == MMC_BLOCK_MAJOR;
+}
+
+/* LBA of the alternate GPT header as announced by the bootloader, 0 if none */
+static u64 bootloader_gpt_sector(void)
+{
+	const int plen = sizeof(GPT_SECTOR_PARAM) - 1;
+	struct device_node *np;
+	const char *args, *p;
+	int len = 0;
+	u64 lba = 0;
+
+	np = of_find_node_by_path("/chosen");
+	if (!np)
+		return 0;
+
+	args = of_get_property(np, "bootargs", &len);
+	if (args && len > 0 && memchr(args, '\0', len)) {
+		for (p = strstr(args, GPT_SECTOR_PARAM); p;
+		     p = strstr(p + plen, GPT_SECTOR_PARAM)) {
+			if (p == args || isspace(p[-1])) {
+				lba = simple_strtoull(p + plen, NULL, 0);
+				break;
+			}
+		}
+	}
+	of_node_put(np);
+	return lba;
+}
 
 
 /**
@@ -506,6 +555,29 @@ compare_gpts(gpt_header *pgpt, gpt_header *agpt, u64 lastlba)
 	return;
 }
 
+/*
+ * Last resort for eMMC/SD: search the last sectors of the device for a valid
+ * alternate GPT header.  Returns the LBA it was found at, 0 if none.  Every
+ * candidate still has to pass the full is_gpt_valid() checks (signature,
+ * header CRC, my_lba, partition entry array CRC).
+ */
+static u64 scan_tail_gpt(struct parsed_partitions *state, u64 lastlba,
+			 gpt_header **gpt, gpt_entry **ptes)
+{
+	u64 first, lba;
+
+	if (!is_mmc_disk(state))
+		return 0;
+	first = lastlba > GPT_TAIL_SCAN_SECTORS ?
+		lastlba - GPT_TAIL_SCAN_SECTORS : 0;
+
+	for (lba = lastlba; lba > first; lba--) {
+		if (is_gpt_valid(state, lba, gpt, ptes))
+			return lba;
+	}
+	return 0;
+}
+
 /**
  * find_valid_gpt() - Search disk for valid GPT headers and PTEs
  * @state
@@ -520,6 +592,9 @@ compare_gpts(gpt_header *pgpt, gpt_header *agpt, u64 lastlba)
  * is not checked unless the 'gpt' kernel command line option is passed.
  * This protects against devices which misreport their size, and forces
  * the user to decide to use the Alternate GPT.
+ * PICASSO PORT: on eMMC/SD the alternate header is also taken from the LBA
+ * announced by the bootloader (gpt_sector=) or searched at the end of the
+ * device, so no decision by the user is needed there.
  */
 static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
 			  gpt_entry **ptes)
@@ -529,12 +604,18 @@ static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
 	gpt_entry *pptes = NULL, *aptes = NULL;
 	legacy_mbr *legacymbr;
 	u64 lastlba;
+	u64 alt_lba = 0;
+	u64 boot_lba = 0;
+	const char *alt_src = NULL;
 
 	if (!ptes)
 		return 0;
 
 	lastlba = last_lba(state->bdev);
-        if (!force_gpt) {
+	boot_lba = bootloader_gpt_sector();
+	if (boot_lba > lastlba)
+		boot_lba = 0;	/* announced LBA belongs to another device */
+        if (!force_gpt && !boot_lba && !is_mmc_disk(state)) {
                 /* This will be added to the EFI Spec. per Intel after v1.02. */
                 legacymbr = kzalloc(sizeof (*legacymbr), GFP_KERNEL);
                 if (legacymbr) {
@@ -555,6 +636,39 @@ static int find_valid_gpt(struct parsed_partitions *state, gpt_header **gpt,
 					 &agpt, &aptes);
         if (!good_agpt && force_gpt)
                 good_agpt = is_gpt_valid(state, lastlba, &agpt, &aptes);
+
+	/* PICASSO PORT: the generic lookup above has failed.  Try the
+	 * alternate GPT header at the LBA announced by the bootloader and,
+	 * failing that, scan the end of the eMMC/SD device. */
+	if (!good_pgpt && !good_agpt) {
+		if (boot_lba &&
+		    is_gpt_valid(state, boot_lba, &agpt, &aptes)) {
+			alt_lba = boot_lba;
+			alt_src = "bootloader gpt_sector";
+		} else {
+			alt_lba = scan_tail_gpt(state, lastlba,
+						&agpt, &aptes);
+			if (alt_lba)
+				alt_src = "tail scan";
+		}
+
+		if (alt_lba || boot_lba) {
+			char dname[BDEVNAME_SIZE];
+
+			disk_name(state->bdev->bd_disk, 0, dname);
+			if (alt_lba)
+				printk(KERN_INFO "PICASSO GPT: %s: primary GPT"
+				       " unreadable, using alternate GPT at"
+				       " LBA %llu (%s)\n", dname,
+				       (unsigned long long)alt_lba, alt_src);
+			else
+				printk(KERN_WARNING "PICASSO GPT: %s: no valid"
+				       " GPT at bootloader LBA %llu\n", dname,
+				       (unsigned long long)boot_lba);
+		}
+		if (alt_lba)
+			good_agpt = 1;
+	}
 
         /* The obviously unsuccessful case */
         if (!good_pgpt && !good_agpt)
