@@ -102,15 +102,16 @@ git clone https://github.com/beeline09/acer-iconia-tab-a50x-android-7-1-2.git
 ### Всё одной командой
 ```bash
 cd acer-iconia-tab-a50x-android-7-1-2
-./build-all.sh ~/aosp        # → picasso-71-a50x-full.zip (~40 мин с ccache), журнал build-all.log
+./build-all.sh ~/aosp        # → picasso-71-a50x-full.zip (~30–40 мин с ccache), журнал build-all.log
 ```
 
 ### По шагам
 ```bash
 # 1) Ядро (GCC 4.8 из prebuilts — 4.9 раздувает за лимит 4 032 056 байт!)
-cd kernel/acer/picasso
+cd acer-iconia-tab-a50x-android-7-1-2/kernel/acer/picasso
 export PATH=~/aosp/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin:$PATH
 ./build.sh                          # → zImage-final (zImage + DTB склейка)
+cp zImage-final ../../device/acer/picasso/kernel   # предсобранное ядро для AOSP (PREBUILT_KERNEL)
 
 # 2) Подготовка дерева
 cd ~/aosp
