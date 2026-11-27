@@ -1,0 +1,81 @@
+diff --git a/packages/apps/ContactsCommon/res/layout/contact_tile_frequent.xml b/packages/apps/ContactsCommon/res/layout/contact_tile_frequent.xml
+index b1e83ce0c7f439658fc06c97ccde3da72f6ca553..8c718fb2779d7eddfc6b5e212d58dee5de641aa5 100644
+--- a/packages/apps/ContactsCommon/res/layout/contact_tile_frequent.xml
++++ b/packages/apps/ContactsCommon/res/layout/contact_tile_frequent.xml
+@@ -38,7 +38,7 @@
+             android:id="@+id/contact_tile_name"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+-            android:textColor="@android:color/black"
++            android:textColor="@color/frequent_contact_text_color"
+             android:textSize="@dimen/contact_browser_list_item_text_size"
+             android:singleLine="true"
+             android:fadingEdge="horizontal"
+diff --git a/packages/apps/ContactsCommon/res/layout/contact_tile_starred.xml b/packages/apps/ContactsCommon/res/layout/contact_tile_starred.xml
+index 777cc058c581305f7f1c5af7df6961aac713f65b..88aa1e889733686845b32b8e011004c8efcc0045 100644
+--- a/packages/apps/ContactsCommon/res/layout/contact_tile_starred.xml
++++ b/packages/apps/ContactsCommon/res/layout/contact_tile_starred.xml
+@@ -43,7 +43,7 @@
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:paddingTop="7dp"
+-            android:textColor="#202020"
++            android:textColor="@color/contact_tile_text_color"
+             android:textSize="@dimen/contact_browser_list_item_text_size"
+             android:singleLine="true"
+             android:fadingEdge="horizontal"
+diff --git a/packages/apps/ContactsCommon/res/layout/contact_tile_starred_quick_contact.xml b/packages/apps/ContactsCommon/res/layout/contact_tile_starred_quick_contact.xml
+index ecbe5839f4e7733bcb31699c446e85f72233b5dd..2134ffcbd5ffbf54ae571a3a0ac50eb49b55ddc7 100644
+--- a/packages/apps/ContactsCommon/res/layout/contact_tile_starred_quick_contact.xml
++++ b/packages/apps/ContactsCommon/res/layout/contact_tile_starred_quick_contact.xml
+@@ -47,7 +47,7 @@
+                 android:id="@+id/contact_tile_name"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
+-                android:textColor="@android:color/white"
++                android:textColor="@color/starred_quick_contact_name_text_color"
+                 android:textSize="16sp"
+                 android:singleLine="true"
+                 android:fadingEdge="horizontal"
+diff --git a/packages/apps/ContactsCommon/res/layout/search_bar_expanded.xml b/packages/apps/ContactsCommon/res/layout/search_bar_expanded.xml
+index c530299443fd17f88e8a4ea01ac924849f8bfe8f..e5e180a1ae347d6fd71c22c771306f9c78a306c6 100644
+--- a/packages/apps/ContactsCommon/res/layout/search_bar_expanded.xml
++++ b/packages/apps/ContactsCommon/res/layout/search_bar_expanded.xml
+@@ -30,7 +30,7 @@
+         android:src="@drawable/ic_back_arrow"
+         android:background="?android:attr/selectableItemBackgroundBorderless"
+         android:contentDescription="@string/action_menu_back_from_search"
+-        android:tint="@color/actionbar_background_color" />
++        android:tint="@color/back_arrow_icon_tint_color" />
+ 
+     <EditText
+         android:id="@+id/search_view"
+diff --git a/packages/apps/ContactsCommon/res/values/projekt_colors.xml b/packages/apps/ContactsCommon/res/values/projekt_colors.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c45cd9c54edc2467a0b91fcb4ff4d5c52c57ae6
+--- /dev/null
++++ b/packages/apps/ContactsCommon/res/values/projekt_colors.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (c) 2016-2017 Projekt Substratum
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++-->
++
++<resources>
++    <color name="frequent_contact_text_color">@android:color/black</color>
++    <color name="contact_tile_text_color">#ff202020</color>
++    <color name="starred_quick_contact_name_text_color">@android:color/white</color>
++    <color name="back_arrow_icon_tint_color">@color/actionbar_background_color</color>
++</resources>

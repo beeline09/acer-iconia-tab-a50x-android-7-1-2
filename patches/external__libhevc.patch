@@ -1,0 +1,827 @@
+diff --git a/external/libhevc/common/ihevc_structs.h b/external/libhevc/common/ihevc_structs.h
+index 93d2ad434b792669d2a4a047d5a2c09fa7b8678d..baa63755df02538649f63eca1051a2ccf20a4301 100644
+--- a/external/libhevc/common/ihevc_structs.h
++++ b/external/libhevc/common/ihevc_structs.h
+@@ -644,33 +644,33 @@ typedef struct
+      * if 1, , for the highest temporal sub-layers, the temporal distance between the HRD output times
+      * of consecutive pictures in output order is constrained refer to Table E-6
+      */
+-    UWORD8 au1_fixed_pic_rate_general_flag[6];
++    UWORD8 au1_fixed_pic_rate_general_flag[VPS_MAX_SUB_LAYERS];
+ 
+-    UWORD8 au1_fixed_pic_rate_within_cvs_flag[6];
++    UWORD8 au1_fixed_pic_rate_within_cvs_flag[VPS_MAX_SUB_LAYERS];
+ 
+     /**
+      * if 1, , for the highest temporal sub-layers, the temporal distance (in clock ticks) between the
+      * element units that specify HRD output times of consecutive pictures in output order is constrained
+      * refer to Table E-6
+      */
+-    UWORD8 au1_elemental_duration_in_tc_minus1[6];
++    UWORD8 au1_elemental_duration_in_tc_minus1[VPS_MAX_SUB_LAYERS];
+ 
+     /**
+      * specifies the HRD operational mode
+      */
+-    UWORD8 au1_low_delay_hrd_flag[6];
++    UWORD8 au1_low_delay_hrd_flag[VPS_MAX_SUB_LAYERS];
+ 
+     /**
+      * 1 specifies the number of alternative CPB specifications in the
+      * bitstream of the cvs when HighestTid is equal to i
+      */
+-    UWORD8 au1_cpb_cnt_minus1[6];
++    UWORD8 au1_cpb_cnt_minus1[VPS_MAX_SUB_LAYERS];
+ 
+ 
+     /**
+      * VUI level Sub-layer HRD parameters
+      */
+-    sub_lyr_hrd_params_t as_sub_layer_hrd_params[6];
++    sub_lyr_hrd_params_t as_sub_layer_hrd_params[VPS_MAX_SUB_LAYERS];
+ 
+ }hrd_params_t;
+ 
+diff --git a/external/libhevc/decoder/ihevcd_api.c b/external/libhevc/decoder/ihevcd_api.c
+index c66108324f6fda1d461fafe0f7da2585404b196d..2ae90b0740c50e6b6ae73137cf693184dd84ad64 100644
+--- a/external/libhevc/decoder/ihevcd_api.c
++++ b/external/libhevc/decoder/ihevcd_api.c
+@@ -1215,7 +1215,7 @@ WORD32 ihevcd_allocate_static_bufs(iv_obj_t **pps_codec_obj,
+ 
+     /* Request memory for static bitstream buffer which holds bitstream after emulation prevention */
+     size = MIN_BITSBUF_SIZE;
+-    pv_buf = pf_aligned_alloc(pv_mem_ctxt, 128, size);
++    pv_buf = pf_aligned_alloc(pv_mem_ctxt, 128, size + 16); //Alloc extra for parse optimization
+     RETURN_IF((NULL == pv_buf), IV_FAIL);
+     ps_codec->pu1_bitsbuf_static = pv_buf;
+     ps_codec->u4_bitsbuf_size_static = size;
+@@ -1867,10 +1867,10 @@ WORD32 ihevcd_allocate_dynamic_bufs(codec_t *ps_codec)
+     }
+ 
+     /* Max CTBs in a row */
+-    size  = wd / MIN_CTB_SIZE + 2 /* Top row and bottom row extra. This ensures accessing left,top in first row
+-                                              and right in last row will not result in invalid access*/;
++    size  = wd / MIN_CTB_SIZE;
+     /* Max CTBs in a column */
+-    size *= ht / MIN_CTB_SIZE;
++    size *= (ht / MIN_CTB_SIZE + 2) /* Top row and bottom row extra. This ensures accessing left,top in first row
++                                              and right in last row will not result in invalid access*/;
+ 
+     size *= sizeof(UWORD16);
+     pv_buf = ps_codec->pf_aligned_alloc(pv_mem_ctxt, 128, size);
+@@ -1908,7 +1908,7 @@ WORD32 ihevcd_allocate_dynamic_bufs(codec_t *ps_codec)
+     size = wd * ht;
+     if(size > MIN_BITSBUF_SIZE)
+     {
+-        pv_buf = ps_codec->pf_aligned_alloc(pv_mem_ctxt, 128, size);
++        pv_buf = ps_codec->pf_aligned_alloc(pv_mem_ctxt, 128, size + 16); //Alloc extra for parse optimization
+         RETURN_IF((NULL == pv_buf), IV_FAIL);
+         ps_codec->pu1_bitsbuf_dynamic = pv_buf;
+         ps_codec->u4_bitsbuf_size_dynamic = size;
+diff --git a/external/libhevc/decoder/ihevcd_decode.c b/external/libhevc/decoder/ihevcd_decode.c
+index d65651972bc3b1ff1904e43e5c1435845b802208..04ad8f588d08efc75d8b0ab4cd96f54f194a1a72 100644
+--- a/external/libhevc/decoder/ihevcd_decode.c
++++ b/external/libhevc/decoder/ihevcd_decode.c
+@@ -81,6 +81,7 @@
+ #define NUM_FRAMES_LIMIT 0x7FFFFFFF
+ #endif
+ 
++IHEVCD_ERROR_T ihevcd_check_out_buf_size(codec_t *ps_codec);
+ IHEVCD_ERROR_T ihevcd_fmt_conv(codec_t *ps_codec,
+                                process_ctxt_t *ps_proc,
+                                UWORD8 *pu1_y_dst,
+@@ -420,7 +421,8 @@ WORD32 ihevcd_decode(iv_obj_t *ps_codec_obj, void *pv_api_ip, void *pv_api_op)
+     if(0 == ps_codec->i4_share_disp_buf && ps_codec->i4_header_mode == 0)
+     {
+         UWORD32 i;
+-        if(ps_dec_ip->s_out_buffer.u4_num_bufs == 0)
++        if((ps_dec_ip->s_out_buffer.u4_num_bufs <= 0) ||
++           (ps_dec_ip->s_out_buffer.u4_num_bufs > IVD_VIDDEC_MAX_IO_BUFFERS))
+         {
+             ps_dec_op->u4_error_code |= 1 << IVD_UNSUPPORTEDPARAM;
+             ps_dec_op->u4_error_code |= IVD_DISP_FRM_ZERO_OP_BUFS;
+@@ -471,6 +473,10 @@ WORD32 ihevcd_decode(iv_obj_t *ps_codec_obj, void *pv_api_ip, void *pv_api_op)
+                 ihevcd_init_proc_ctxt(ps_proc, 0);
+             }
+ 
++            /* Output buffer check */
++            ret = ihevcd_check_out_buf_size(ps_codec);
++            RETURN_IF((ret != (IHEVCD_ERROR_T)IHEVCD_SUCCESS), ret);
++
+             /* Set remaining number of rows to be processed */
+             ret = ihevcd_fmt_conv(ps_codec, &ps_codec->as_process[prev_proc_idx],
+                                   ps_dec_ip->s_out_buffer.pu1_bufs[0],
+@@ -628,7 +634,6 @@ WORD32 ihevcd_decode(iv_obj_t *ps_codec_obj, void *pv_api_ip, void *pv_api_op)
+ 
+         if(IHEVCD_IGNORE_SLICE == ret)
+         {
+-            ps_codec->s_parse.i4_cur_slice_idx = MAX(0, (ps_codec->s_parse.i4_cur_slice_idx - 1));
+             ps_codec->pu1_inp_bitsbuf += (nal_ofst + nal_len);
+             ps_codec->i4_bytes_remaining -= (nal_ofst + nal_len);
+ 
+diff --git a/external/libhevc/decoder/ihevcd_nal.c b/external/libhevc/decoder/ihevcd_nal.c
+index bee399ffd69075f5c2890ee3192d765eb1a2bc5c..cc4a27fe297a196bd86ded0e1d13649660e0eca9 100644
+--- a/external/libhevc/decoder/ihevcd_nal.c
++++ b/external/libhevc/decoder/ihevcd_nal.c
+@@ -114,7 +114,8 @@ WORD32 ihevcd_nal_search_start_code(UWORD8 *pu1_buf, WORD32 bytes_remaining)
+         }
+ 
+         zero_byte_cnt++;
+-        if((pu1_buf[ofst + 1] == START_CODE_PREFIX_BYTE) &&
++        if((ofst < (bytes_remaining - 1)) &&
++           (pu1_buf[ofst + 1] == START_CODE_PREFIX_BYTE) &&
+            (zero_byte_cnt >= NUM_ZEROS_BEFORE_START_CODE))
+         {
+             /* Found the start code */
+@@ -123,7 +124,7 @@ WORD32 ihevcd_nal_search_start_code(UWORD8 *pu1_buf, WORD32 bytes_remaining)
+             break;
+         }
+     }
+-    if(0 == start_code_found)
++    if((0 == start_code_found) && (ofst < bytes_remaining))
+     {
+         if((START_CODE_PREFIX_BYTE == pu1_buf[ofst]) &&
+            (zero_byte_cnt >= NUM_ZEROS_BEFORE_START_CODE))
+@@ -231,7 +232,7 @@ IHEVCD_ERROR_T ihevcd_nal_remv_emuln_bytes(UWORD8 *pu1_src,
+ 
+     }
+ 
+-    if(0 == start_code_found)
++    if((0 == start_code_found) && (src_cnt < bytes_remaining))
+     {
+         u1_src = pu1_src[src_cnt++];
+         if(zero_byte_cnt >= NUM_ZEROS_BEFORE_START_CODE)
+diff --git a/external/libhevc/decoder/ihevcd_parse_headers.c b/external/libhevc/decoder/ihevcd_parse_headers.c
+index 97f10ca27499ba6469fe4902fd9b4bdd4d3b43c7..06f35a3a69bdfbd58a4438d5e3d8fca1763e22a3 100644
+--- a/external/libhevc/decoder/ihevcd_parse_headers.c
++++ b/external/libhevc/decoder/ihevcd_parse_headers.c
+@@ -644,6 +644,9 @@ static WORD32 ihevcd_parse_hrd_parameters(bitstrm_t *ps_bitstrm,
+         if(!ps_hrd->au1_low_delay_hrd_flag[i])
+             UEV_PARSE("cpb_cnt_minus1[ i ]", ps_hrd->au1_cpb_cnt_minus1[i], ps_bitstrm);
+ 
++        if(ps_hrd->au1_cpb_cnt_minus1[i] >= (MAX_CPB_CNT - 1))
++            return IHEVCD_INVALID_PARAMETER;
++
+         if(ps_hrd->u1_nal_hrd_parameters_present_flag)
+             ihevcd_parse_sub_layer_hrd_parameters(ps_bitstrm,
+                                                   &ps_hrd->as_sub_layer_hrd_params[i],
+@@ -744,7 +747,10 @@ static WORD32 ihevcd_parse_vui_parameters(bitstrm_t *ps_bitstrm,
+ 
+         BITS_PARSE("vui_hrd_parameters_present_flag", ps_vui->u1_vui_hrd_parameters_present_flag, ps_bitstrm, 1);
+         if(ps_vui->u1_vui_hrd_parameters_present_flag)
+-            ihevcd_parse_hrd_parameters(ps_bitstrm, &ps_vui->s_vui_hrd_parameters, 1, sps_max_sub_layers_minus1);
++        {
++            ret = ihevcd_parse_hrd_parameters(ps_bitstrm, &ps_vui->s_vui_hrd_parameters, 1, sps_max_sub_layers_minus1);
++            RETURN_IF((ret != (IHEVCD_ERROR_T)IHEVCD_SUCCESS), ret);
++        }
+     }
+ 
+     BITS_PARSE("bitstream_restriction_flag", ps_vui->u1_bitstream_restriction_flag, ps_bitstrm, 1);
+@@ -1224,6 +1230,12 @@ IHEVCD_ERROR_T ihevcd_parse_sps(codec_t *ps_codec)
+ 
+ 
+     ps_sps = (ps_codec->s_parse.ps_sps_base + MAX_SPS_CNT - 1);
++    /* Reset SPS to zero */
++    {
++        WORD16 *pi2_scaling_mat = ps_sps->pi2_scaling_mat;
++        memset(ps_sps, 0, sizeof(sps_t));
++        ps_sps->pi2_scaling_mat = pi2_scaling_mat;
++    }
+     ps_sps->i1_sps_id = sps_id;
+     ps_sps->i1_vps_id = vps_id;
+     ps_sps->i1_sps_max_sub_layers = sps_max_sub_layers;
+@@ -1273,15 +1285,31 @@ IHEVCD_ERROR_T ihevcd_parse_sps(codec_t *ps_codec)
+     {
+ 
+         UEV_PARSE("pic_crop_left_offset", value, ps_bitstrm);
++        if (value >= ps_sps->i2_pic_width_in_luma_samples)
++        {
++            return IHEVCD_INVALID_PARAMETER;
++        }
+         ps_sps->i2_pic_crop_left_offset = value;
+ 
+         UEV_PARSE("pic_crop_right_offset", value, ps_bitstrm);
++        if (value >= ps_sps->i2_pic_width_in_luma_samples)
++        {
++            return IHEVCD_INVALID_PARAMETER;
++        }
+         ps_sps->i2_pic_crop_right_offset = value;
+ 
+         UEV_PARSE("pic_crop_top_offset", value, ps_bitstrm);
++        if (value >= ps_sps->i2_pic_height_in_luma_samples)
++        {
++            return IHEVCD_INVALID_PARAMETER;
++        }
+         ps_sps->i2_pic_crop_top_offset = value;
+ 
+         UEV_PARSE("pic_crop_bottom_offset", value, ps_bitstrm);
++        if (value >= ps_sps->i2_pic_height_in_luma_samples)
++        {
++            return IHEVCD_INVALID_PARAMETER;
++        }
+         ps_sps->i2_pic_crop_bottom_offset = value;
+     }
+     else
+@@ -1330,6 +1358,35 @@ IHEVCD_ERROR_T ihevcd_parse_sps(codec_t *ps_codec)
+         UEV_PARSE("max_latency_increase", value, ps_bitstrm);
+         ps_sps->ai1_sps_max_latency_increase[i] = value;
+     }
++
++    /* Check if sps_max_dec_pic_buffering or sps_max_num_reorder_pics
++       has changed */
++    if(0 != ps_codec->u4_allocate_dynamic_done)
++    {
++        sps_t *ps_sps_old = ps_codec->s_parse.ps_sps;
++        if(ps_sps_old->ai1_sps_max_dec_pic_buffering[ps_sps_old->i1_sps_max_sub_layers - 1] !=
++                    ps_sps->ai1_sps_max_dec_pic_buffering[ps_sps->i1_sps_max_sub_layers - 1])
++        {
++            if(0 == ps_codec->i4_first_pic_done)
++            {
++                return IHEVCD_INVALID_PARAMETER;
++            }
++            ps_codec->i4_reset_flag = 1;
++            return (IHEVCD_ERROR_T)IVD_RES_CHANGED;
++        }
++
++        if(ps_sps_old->ai1_sps_max_num_reorder_pics[ps_sps_old->i1_sps_max_sub_layers - 1] !=
++                    ps_sps->ai1_sps_max_num_reorder_pics[ps_sps->i1_sps_max_sub_layers - 1])
++        {
++            if(0 == ps_codec->i4_first_pic_done)
++            {
++                return IHEVCD_INVALID_PARAMETER;
++            }
++            ps_codec->i4_reset_flag = 1;
++            return (IHEVCD_ERROR_T)IVD_RES_CHANGED;
++        }
++    }
++
+     UEV_PARSE("log2_min_coding_block_size_minus3", value, ps_bitstrm);
+     ps_sps->i1_log2_min_coding_block_size = value + 3;
+ 
+@@ -1456,9 +1513,12 @@ IHEVCD_ERROR_T ihevcd_parse_sps(codec_t *ps_codec)
+     ps_sps->i1_vui_parameters_present_flag = value;
+ 
+     if(ps_sps->i1_vui_parameters_present_flag)
+-        ihevcd_parse_vui_parameters(ps_bitstrm,
+-                                    &ps_sps->s_vui_parameters,
+-                                    ps_sps->i1_sps_max_sub_layers - 1);
++    {
++        ret = ihevcd_parse_vui_parameters(ps_bitstrm,
++                                          &ps_sps->s_vui_parameters,
++                                          ps_sps->i1_sps_max_sub_layers - 1);
++        RETURN_IF((ret != (IHEVCD_ERROR_T)IHEVCD_SUCCESS), ret);
++    }
+ 
+     BITS_PARSE("sps_extension_flag", value, ps_bitstrm, 1);
+ 
+@@ -1495,10 +1555,14 @@ IHEVCD_ERROR_T ihevcd_parse_sps(codec_t *ps_codec)
+         ps_sps->i2_pic_ht_in_min_cb = numerator  /
+                         (1 << ps_sps->i1_log2_min_coding_block_size);
+     }
+-    if((0 != ps_codec->i4_first_pic_done) &&
++    if((0 != ps_codec->u4_allocate_dynamic_done) &&
+                     ((ps_codec->i4_wd != ps_sps->i2_pic_width_in_luma_samples) ||
+                     (ps_codec->i4_ht != ps_sps->i2_pic_height_in_luma_samples)))
+     {
++        if(0 == ps_codec->i4_first_pic_done)
++        {
++            return IHEVCD_INVALID_PARAMETER;
++        }
+         ps_codec->i4_reset_flag = 1;
+         return (IHEVCD_ERROR_T)IVD_RES_CHANGED;
+     }
+@@ -1749,12 +1813,31 @@ IHEVCD_ERROR_T ihevcd_parse_pps(codec_t *ps_codec)
+     BITS_PARSE("tiles_enabled_flag", value, ps_bitstrm, 1);
+     ps_pps->i1_tiles_enabled_flag = value;
+ 
++    /* When tiles are enabled and width or height is >= 4096,
++     * CTB Size should at least be 32. 16x16 CTBs can result
++     * in tile position greater than 255 for 4096,
++     * which decoder does not support.
++     */
++    if((ps_pps->i1_tiles_enabled_flag) &&
++                    (ps_sps->i1_log2_ctb_size == 4) &&
++                    ((ps_sps->i2_pic_width_in_luma_samples >= 4096) ||
++                    (ps_sps->i2_pic_height_in_luma_samples >= 4096)))
++    {
++        return IHEVCD_INVALID_HEADER;
++    }
++
+     BITS_PARSE("entropy_coding_sync_enabled_flag", value, ps_bitstrm, 1);
+     ps_pps->i1_entropy_coding_sync_enabled_flag = value;
+ 
+     ps_pps->i1_loop_filter_across_tiles_enabled_flag = 0;
+     if(ps_pps->i1_tiles_enabled_flag)
+     {
++        WORD32 wd = ALIGN64(ps_codec->i4_wd);
++        WORD32 ht = ALIGN64(ps_codec->i4_ht);
++
++        WORD32 max_tile_cols = (wd + MIN_TILE_WD - 1) / MIN_TILE_WD;
++        WORD32 max_tile_rows = (ht + MIN_TILE_HT - 1) / MIN_TILE_HT;
++
+         UEV_PARSE("num_tile_columns_minus1", value, ps_bitstrm);
+         ps_pps->i1_num_tile_columns = value + 1;
+ 
+@@ -1762,9 +1845,9 @@ IHEVCD_ERROR_T ihevcd_parse_pps(codec_t *ps_codec)
+         ps_pps->i1_num_tile_rows = value + 1;
+ 
+         if((ps_pps->i1_num_tile_columns < 1) ||
+-                        (ps_pps->i1_num_tile_columns > ps_sps->i2_pic_wd_in_ctb) ||
++                        (ps_pps->i1_num_tile_columns > max_tile_cols) ||
+                         (ps_pps->i1_num_tile_rows < 1) ||
+-                        (ps_pps->i1_num_tile_rows > ps_sps->i2_pic_ht_in_ctb))
++                        (ps_pps->i1_num_tile_rows > max_tile_rows))
+             return IHEVCD_INVALID_HEADER;
+ 
+         BITS_PARSE("uniform_spacing_flag", value, ps_bitstrm, 1);
+@@ -1920,6 +2003,9 @@ IHEVCD_ERROR_T ihevcd_parse_pps(codec_t *ps_codec)
+     /* Not present in HM */
+     BITS_PARSE("pps_extension_flag", value, ps_bitstrm, 1);
+ 
++    if((UWORD8 *)ps_bitstrm->pu4_buf > ps_bitstrm->pu1_buf_max)
++        return IHEVCD_INVALID_PARAMETER;
++
+     ps_codec->i4_pps_done = 1;
+     return ret;
+ }
+diff --git a/external/libhevc/decoder/ihevcd_parse_slice.c b/external/libhevc/decoder/ihevcd_parse_slice.c
+index 2d5a2e77d7297dbab82de89bbc773bcbac95050d..9f92a0d322d66cb9c5b04a9584afb7ad56a41c46 100644
+--- a/external/libhevc/decoder/ihevcd_parse_slice.c
++++ b/external/libhevc/decoder/ihevcd_parse_slice.c
+@@ -217,16 +217,20 @@ WORD32 ihevcd_parse_transform_tree(codec_t *ps_codec,
+             /* When depth is non-zero intra pred mode of parent node is sent */
+             /* This takes care of passing correct mode to all the child nodes */
+             intra_pred_mode_tmp = trafo_depth ? intra_pred_mode : ps_codec->s_parse.s_cu.ai4_intra_luma_pred_mode[0];
+-            ihevcd_parse_transform_tree(ps_codec, x0, y0, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 0, intra_pred_mode_tmp);
++            ret = ihevcd_parse_transform_tree(ps_codec, x0, y0, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 0, intra_pred_mode_tmp);
++            RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
+ 
+             intra_pred_mode_tmp = trafo_depth ? intra_pred_mode : ps_codec->s_parse.s_cu.ai4_intra_luma_pred_mode[1];
+-            ihevcd_parse_transform_tree(ps_codec, x1, y0, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 1, intra_pred_mode_tmp);
++            ret = ihevcd_parse_transform_tree(ps_codec, x1, y0, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 1, intra_pred_mode_tmp);
++            RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
+ 
+             intra_pred_mode_tmp = trafo_depth ? intra_pred_mode : ps_codec->s_parse.s_cu.ai4_intra_luma_pred_mode[2];
+-            ihevcd_parse_transform_tree(ps_codec, x0, y1, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 2, intra_pred_mode_tmp);
++            ret = ihevcd_parse_transform_tree(ps_codec, x0, y1, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 2, intra_pred_mode_tmp);
++            RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
+ 
+             intra_pred_mode_tmp = trafo_depth ? intra_pred_mode : ps_codec->s_parse.s_cu.ai4_intra_luma_pred_mode[3];
+-            ihevcd_parse_transform_tree(ps_codec, x1, y1, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 3, intra_pred_mode_tmp);
++            ret = ihevcd_parse_transform_tree(ps_codec, x1, y1, x0, y0, log2_trafo_size - 1, trafo_depth + 1, 3, intra_pred_mode_tmp);
++            RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
+ 
+         }
+         else
+@@ -1603,9 +1607,10 @@ IHEVCD_ERROR_T  ihevcd_parse_coding_unit(codec_t *ps_codec,
+                 ps_codec->s_parse.s_cu.i4_max_trafo_depth = (pred_mode == PRED_MODE_INTRA) ?
+                                 (ps_sps->i1_max_transform_hierarchy_depth_intra + intra_split_flag) :
+                                 (ps_sps->i1_max_transform_hierarchy_depth_inter);
+-                ihevcd_parse_transform_tree(ps_codec, x0, y0, x0, y0,
+-                                            log2_cb_size, 0, 0,
+-                                            ps_codec->s_parse.s_cu.ai4_intra_luma_pred_mode[0]);
++                ret = ihevcd_parse_transform_tree(ps_codec, x0, y0, x0, y0,
++                                                  log2_cb_size, 0, 0,
++                                                  ps_codec->s_parse.s_cu.ai4_intra_luma_pred_mode[0]);
++                RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
+             }
+             else
+             {
+@@ -1821,18 +1826,28 @@ IHEVCD_ERROR_T ihevcd_parse_coding_quadtree(codec_t *ps_codec,
+         x1 = x0 + ((1 << log2_cb_size) >> 1);
+         y1 = y0 + ((1 << log2_cb_size) >> 1);
+ 
+-        ihevcd_parse_coding_quadtree(ps_codec, x0, y0, log2_cb_size - 1, ct_depth + 1);
++        ret = ihevcd_parse_coding_quadtree(ps_codec, x0, y0, log2_cb_size - 1, ct_depth + 1);
++        RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
+ 
+         /* At frame boundaries coding quadtree nodes are sent only if they fall within the frame */
+         if(x1 < ps_sps->i2_pic_width_in_luma_samples)
+-            ihevcd_parse_coding_quadtree(ps_codec, x1, y0, log2_cb_size - 1, ct_depth + 1);
++        {
++            ret = ihevcd_parse_coding_quadtree(ps_codec, x1, y0, log2_cb_size - 1, ct_depth + 1);
++            RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
++        }
+ 
+         if(y1 < ps_sps->i2_pic_height_in_luma_samples)
+-            ihevcd_parse_coding_quadtree(ps_codec, x0, y1, log2_cb_size - 1, ct_depth + 1);
++        {
++            ret = ihevcd_parse_coding_quadtree(ps_codec, x0, y1, log2_cb_size - 1, ct_depth + 1);
++            RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
++        }
+ 
+         if((x1 < ps_sps->i2_pic_width_in_luma_samples) &&
+                         (y1 < ps_sps->i2_pic_height_in_luma_samples))
+-            ihevcd_parse_coding_quadtree(ps_codec, x1, y1, log2_cb_size - 1, ct_depth + 1);
++        {
++            ret = ihevcd_parse_coding_quadtree(ps_codec, x1, y1, log2_cb_size - 1, ct_depth + 1);
++            RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
++        }
+     }
+     else
+     {
+@@ -1854,7 +1869,8 @@ IHEVCD_ERROR_T ihevcd_parse_coding_quadtree(codec_t *ps_codec,
+             }
+         }
+ 
+-        ihevcd_parse_coding_unit(ps_codec, x0, y0, log2_cb_size);
++        ret = ihevcd_parse_coding_unit(ps_codec, x0, y0, log2_cb_size);
++        RETURN_IF((IHEVCD_ERROR_T)IHEVCD_SUCCESS != ret, ret);
+ 
+         if(ps_pps->i1_cu_qp_delta_enabled_flag)
+         {
+@@ -2180,7 +2196,7 @@ IHEVCD_ERROR_T ihevcd_parse_slice_data(codec_t *ps_codec)
+ {
+ 
+     IHEVCD_ERROR_T ret = (IHEVCD_ERROR_T)IHEVCD_SUCCESS;
+-    WORD32 end_of_slice_flag;
++    WORD32 end_of_slice_flag = 0;
+     sps_t *ps_sps;
+     pps_t *ps_pps;
+     slice_header_t *ps_slice_hdr;
+@@ -2606,16 +2622,103 @@ IHEVCD_ERROR_T ihevcd_parse_slice_data(codec_t *ps_codec)
+ 
+         if(0 == ps_codec->i4_slice_error)
+         {
+-            ihevcd_parse_coding_quadtree(ps_codec,
+-                                         (ps_codec->s_parse.i4_ctb_x << ps_sps->i1_log2_ctb_size),
+-                                         (ps_codec->s_parse.i4_ctb_y << ps_sps->i1_log2_ctb_size),
+-                                         ps_sps->i1_log2_ctb_size,
+-                                         0);
++            tu_t *ps_tu = ps_codec->s_parse.ps_tu;
++            WORD32 i4_tu_cnt = ps_codec->s_parse.s_cu.i4_tu_cnt;
++            WORD32 i4_pic_tu_idx = ps_codec->s_parse.i4_pic_tu_idx;
++
++            pu_t *ps_pu = ps_codec->s_parse.ps_pu;
++            WORD32 i4_pic_pu_idx = ps_codec->s_parse.i4_pic_pu_idx;
++
++            UWORD8 *pu1_tu_coeff_data = (UWORD8 *)ps_codec->s_parse.pv_tu_coeff_data;
++
++            ret = ihevcd_parse_coding_quadtree(ps_codec,
++                                               (ps_codec->s_parse.i4_ctb_x << ps_sps->i1_log2_ctb_size),
++                                               (ps_codec->s_parse.i4_ctb_y << ps_sps->i1_log2_ctb_size),
++                                               ps_sps->i1_log2_ctb_size,
++                                               0);
++            /* Check for error */
++            if (ret != (IHEVCD_ERROR_T)IHEVCD_SUCCESS)
++            {
++                /* Reset tu and pu parameters, and signal current ctb as skip */
++                WORD32 pu_skip_wd, pu_skip_ht;
++                WORD32 rows_remaining, cols_remaining;
++                WORD32 tu_coeff_data_reset_size;
++
++                /* Set pu wd and ht based on whether the ctb is complete or not */
++                rows_remaining = ps_sps->i2_pic_height_in_luma_samples
++                                - (ps_codec->s_parse.i4_ctb_y << ps_sps->i1_log2_ctb_size);
++                pu_skip_ht = MIN(ctb_size, rows_remaining);
++
++                cols_remaining = ps_sps->i2_pic_width_in_luma_samples
++                                - (ps_codec->s_parse.i4_ctb_x << ps_sps->i1_log2_ctb_size);
++                pu_skip_wd = MIN(ctb_size, cols_remaining);
++
++                ps_codec->s_parse.ps_tu = ps_tu;
++                ps_codec->s_parse.s_cu.i4_tu_cnt = i4_tu_cnt;
++                ps_codec->s_parse.i4_pic_tu_idx = i4_pic_tu_idx;
++
++                ps_codec->s_parse.ps_pu = ps_pu;
++                ps_codec->s_parse.i4_pic_pu_idx = i4_pic_pu_idx;
++
++                ps_tu->b1_cb_cbf = 0;
++                ps_tu->b1_cr_cbf = 0;
++                ps_tu->b1_y_cbf = 0;
++                ps_tu->b4_pos_x = 0;
++                ps_tu->b4_pos_y = 0;
++                ps_tu->b1_transquant_bypass = 0;
++                ps_tu->b3_size = (ps_sps->i1_log2_ctb_size - 2);
++                ps_tu->b7_qp = ps_codec->s_parse.u4_qp;
++                ps_tu->b3_chroma_intra_mode_idx = INTRA_PRED_CHROMA_IDX_NONE;
++                ps_tu->b6_luma_intra_mode   = INTRA_PRED_NONE;
++                ps_tu->b1_first_tu_in_cu = 1;
++
++                tu_coeff_data_reset_size = (UWORD8 *)ps_codec->s_parse.pv_tu_coeff_data - pu1_tu_coeff_data;
++                memset(pu1_tu_coeff_data, 0, tu_coeff_data_reset_size);
++                ps_codec->s_parse.pv_tu_coeff_data = (void *)pu1_tu_coeff_data;
++
++                ps_codec->s_parse.ps_tu++;
++                ps_codec->s_parse.s_cu.i4_tu_cnt++;
++                ps_codec->s_parse.i4_pic_tu_idx++;
++
++                ps_codec->s_parse.s_cu.i4_pred_mode = PRED_MODE_SKIP;
++                ps_codec->s_parse.s_cu.i4_part_mode = PART_2Nx2N;
++
++                ps_pu->b2_part_idx = 0;
++                ps_pu->b4_pos_x = 0;
++                ps_pu->b4_pos_y = 0;
++                ps_pu->b4_wd = (pu_skip_wd >> 2) - 1;
++                ps_pu->b4_ht = (pu_skip_ht >> 2) - 1;
++                ps_pu->b1_intra_flag = 0;
++                ps_pu->b3_part_mode = ps_codec->s_parse.s_cu.i4_part_mode;
++                ps_pu->b1_merge_flag = 1;
++                ps_pu->b3_merge_idx = 0;
++
++                ps_codec->s_parse.ps_pu++;
++                ps_codec->s_parse.i4_pic_pu_idx++;
++
++                /* Set slice error to suppress further parsing and
++                 * signal end of slice.
++                 */
++                ps_codec->i4_slice_error = 1;
++                end_of_slice_flag = 1;
++                ret = (IHEVCD_ERROR_T)IHEVCD_SUCCESS;
++            }
+         }
+         else
+         {
+             tu_t *ps_tu = ps_codec->s_parse.ps_tu;
+             pu_t *ps_pu = ps_codec->s_parse.ps_pu;
++            WORD32 pu_skip_wd, pu_skip_ht;
++            WORD32 rows_remaining, cols_remaining;
++
++            /* Set pu wd and ht based on whether the ctb is complete or not */
++            rows_remaining = ps_sps->i2_pic_height_in_luma_samples
++                            - (ps_codec->s_parse.i4_ctb_y << ps_sps->i1_log2_ctb_size);
++            pu_skip_ht = MIN(ctb_size, rows_remaining);
++
++            cols_remaining = ps_sps->i2_pic_width_in_luma_samples
++                            - (ps_codec->s_parse.i4_ctb_x << ps_sps->i1_log2_ctb_size);
++            pu_skip_wd = MIN(ctb_size, cols_remaining);
+ 
+             ps_tu->b1_cb_cbf = 0;
+             ps_tu->b1_cr_cbf = 0;
+@@ -2639,8 +2742,8 @@ IHEVCD_ERROR_T ihevcd_parse_slice_data(codec_t *ps_codec)
+             ps_pu->b2_part_idx = 0;
+             ps_pu->b4_pos_x = 0;
+             ps_pu->b4_pos_y = 0;
+-            ps_pu->b4_wd = (ctb_size >> 2) - 1;
+-            ps_pu->b4_ht = (ctb_size >> 2) - 1;
++            ps_pu->b4_wd = (pu_skip_wd >> 2) - 1;
++            ps_pu->b4_ht = (pu_skip_ht >> 2) - 1;
+             ps_pu->b1_intra_flag = 0;
+             ps_pu->b3_part_mode = ps_codec->s_parse.s_cu.i4_part_mode;
+             ps_pu->b1_merge_flag = 1;
+@@ -2653,8 +2756,6 @@ IHEVCD_ERROR_T ihevcd_parse_slice_data(codec_t *ps_codec)
+ 
+         if(0 == ps_codec->i4_slice_error)
+             end_of_slice_flag = ihevcd_cabac_decode_terminate(&ps_codec->s_parse.s_cabac, &ps_codec->s_parse.s_bitstrm);
+-        else
+-            end_of_slice_flag = 0;
+ 
+         AEV_TRACE("end_of_slice_flag", end_of_slice_flag, ps_codec->s_parse.s_cabac.u4_range);
+ 
+diff --git a/external/libhevc/decoder/ihevcd_parse_slice_header.c b/external/libhevc/decoder/ihevcd_parse_slice_header.c
+index 744484e6b591850b398f02fd3eab996c8b3256fd..e1b50b78e17aa466b2254a0338cdbd6fa61f8541 100644
+--- a/external/libhevc/decoder/ihevcd_parse_slice_header.c
++++ b/external/libhevc/decoder/ihevcd_parse_slice_header.c
+@@ -219,7 +219,7 @@ IHEVCD_ERROR_T ihevcd_parse_slice_header(codec_t *ps_codec,
+ {
+     IHEVCD_ERROR_T ret = (IHEVCD_ERROR_T)IHEVCD_SUCCESS;
+     WORD32 value;
+-    WORD32 i;
++    WORD32 i, j;
+     WORD32 sps_id;
+ 
+     pps_t *ps_pps;
+@@ -257,10 +257,11 @@ IHEVCD_ERROR_T ihevcd_parse_slice_header(codec_t *ps_codec,
+     {
+         pps_t *ps_pps_ref = ps_codec->ps_pps_base;
+         while(0 == ps_pps_ref->i1_pps_valid)
++        {
+             ps_pps_ref++;
+-
+-        if((ps_pps_ref - ps_codec->ps_pps_base >= MAX_PPS_CNT - 1))
+-            return IHEVCD_INVALID_HEADER;
++            if((ps_pps_ref - ps_codec->ps_pps_base >= MAX_PPS_CNT - 1))
++                return IHEVCD_INVALID_HEADER;
++        }
+ 
+         ihevcd_copy_pps(ps_codec, pps_id, ps_pps_ref->i1_pps_id);
+     }
+@@ -729,11 +730,15 @@ IHEVCD_ERROR_T ihevcd_parse_slice_header(codec_t *ps_codec,
+             {
+                 if(ps_codec->i4_pic_present)
+                 {
++                    slice_header_t *ps_slice_hdr_next;
+                     ps_codec->i4_slice_error = 1;
+                     ps_codec->s_parse.i4_cur_slice_idx--;
+                     if(ps_codec->s_parse.i4_cur_slice_idx < 0)
+                         ps_codec->s_parse.i4_cur_slice_idx = 0;
+ 
++                    ps_slice_hdr_next = ps_codec->s_parse.ps_slice_hdr_base + ((ps_codec->s_parse.i4_cur_slice_idx + 1) & (MAX_SLICE_HDR_CNT - 1));
++                    ps_slice_hdr_next->i2_ctb_x = slice_address % ps_sps->i2_pic_wd_in_ctb;
++                    ps_slice_hdr_next->i2_ctb_y = slice_address / ps_sps->i2_pic_wd_in_ctb;
+                     return ret;
+                 }
+                 else
+@@ -858,6 +863,9 @@ IHEVCD_ERROR_T ihevcd_parse_slice_header(codec_t *ps_codec,
+ 
+     ihevcd_bits_flush_to_byte_boundary(ps_bitstrm);
+ 
++    if((UWORD8 *)ps_bitstrm->pu4_buf > ps_bitstrm->pu1_buf_max)
++        return IHEVCD_INVALID_PARAMETER;
++
+     {
+         dpb_mgr_t *ps_dpb_mgr = (dpb_mgr_t *)ps_codec->pv_dpb_mgr;
+         WORD32 r_idx;
+@@ -880,11 +888,11 @@ IHEVCD_ERROR_T ihevcd_parse_slice_header(codec_t *ps_codec,
+                     ihevc_dpb_mgr_del_ref((dpb_mgr_t *)ps_codec->pv_dpb_mgr, (buf_mgr_t *)ps_codec->pv_pic_buf_mgr, ps_pic_buf->i4_abs_poc);
+                     /* Find buffer id of the MV bank corresponding to the buffer being freed (Buffer with POC of u4_abs_poc) */
+                     ps_mv_buf = (mv_buf_t *)ps_codec->ps_mv_buf;
+-                    for(i = 0; i < BUF_MGR_MAX_CNT; i++)
++                    for(j = 0; j < ps_codec->i4_max_dpb_size; j++)
+                     {
+                         if(ps_mv_buf && ps_mv_buf->i4_abs_poc == ps_pic_buf->i4_abs_poc)
+                         {
+-                            ihevc_buf_mgr_release((buf_mgr_t *)ps_codec->pv_mv_buf_mgr, i, BUF_MGR_REF);
++                            ihevc_buf_mgr_release((buf_mgr_t *)ps_codec->pv_mv_buf_mgr, j, BUF_MGR_REF);
+                             break;
+                         }
+                         ps_mv_buf++;
+diff --git a/external/libhevc/decoder/ihevcd_ref_list.c b/external/libhevc/decoder/ihevcd_ref_list.c
+index 76bb476aef3195cf0fe6b2cedda7f81efdd3c430..0fe6aa42dee51c888650d031ab19fb36e23409b1 100644
+--- a/external/libhevc/decoder/ihevcd_ref_list.c
++++ b/external/libhevc/decoder/ihevcd_ref_list.c
+@@ -92,7 +92,7 @@ mv_buf_t* ihevcd_mv_mgr_get_poc(buf_mgr_t *ps_mv_buf_mgr, UWORD32 abs_poc)
+ 
+ WORD32 ihevcd_ref_list(codec_t *ps_codec, pps_t *ps_pps, sps_t *ps_sps, slice_header_t *ps_slice_hdr)
+ {
+-    WORD32 i;
++    WORD32 i, j;
+     WORD32 st_rps_idx;
+     WORD32 num_neg_pics, num_pos_pics;
+     WORD8 *pi1_used;
+@@ -503,11 +503,11 @@ WORD32 ihevcd_ref_list(codec_t *ps_codec, pps_t *ps_pps, sps_t *ps_sps, slice_he
+ 
+             /* Find buffer id of the MV bank corresponding to the buffer being freed (Buffer with POC of u4_abs_poc) */
+             ps_mv_buf = (mv_buf_t *)ps_codec->ps_mv_buf;
+-            for(i = 0; i < BUF_MGR_MAX_CNT; i++)
++            for(j = 0; j < ps_codec->i4_max_dpb_size; j++)
+             {
+                 if(ps_mv_buf && ps_mv_buf->i4_abs_poc == ps_pic_buf->i4_abs_poc)
+                 {
+-                    ihevc_buf_mgr_release((buf_mgr_t *)ps_codec->pv_mv_buf_mgr, i, BUF_MGR_REF);
++                    ihevc_buf_mgr_release((buf_mgr_t *)ps_codec->pv_mv_buf_mgr, j, BUF_MGR_REF);
+                     break;
+                 }
+                 ps_mv_buf++;
+diff --git a/external/libhevc/decoder/ihevcd_structs.h b/external/libhevc/decoder/ihevcd_structs.h
+index ce0653ef282b9d7793d77b2cceb97c00232edb09..1a4698400c7aefb8e92fadf333acbea08619bb7a 100644
+--- a/external/libhevc/decoder/ihevcd_structs.h
++++ b/external/libhevc/decoder/ihevcd_structs.h
+@@ -1929,6 +1929,9 @@ struct _codec_t
+      */
+     void *ps_mv_buf;
+ 
++    /** Holds the number of mv_buf_t structures allocated */
++    WORD32 i4_max_dpb_size;
++
+     /**
+      * Base address for Motion Vector bank buffer
+      */
+diff --git a/external/libhevc/decoder/ihevcd_utils.c b/external/libhevc/decoder/ihevcd_utils.c
+old mode 100644
+new mode 100755
+index c6c21f5f972d475cc6362aa2b42313e9aa403df9..14cdd2b5919a243c8ade9e7f0dc9acdc884abeee
+--- a/external/libhevc/decoder/ihevcd_utils.c
++++ b/external/libhevc/decoder/ihevcd_utils.c
+@@ -598,6 +598,8 @@ IHEVCD_ERROR_T ihevcd_mv_buf_mgr_add_bufs(codec_t *ps_codec)
+      */
+     max_dpb_size++;
+ 
++    ps_codec->i4_max_dpb_size = max_dpb_size;
++
+     pu1_buf = (UWORD8 *)ps_codec->pv_mv_bank_buf_base;
+ 
+     ps_mv_buf = (mv_buf_t *)pu1_buf;
+@@ -656,6 +658,103 @@ IHEVCD_ERROR_T ihevcd_mv_buf_mgr_add_bufs(codec_t *ps_codec)
+     }
+     return ret;
+ }
++/**
++*******************************************************************************
++*
++* @brief
++*  Output buffer check
++*
++* @par Description:
++*  Check for the number of buffers and buffer sizes of output buffer
++*
++* @param[in] ps_codec
++*  Pointer to codec context
++*
++* @returns  Error from IHEVCD_ERROR_T
++*
++* @remarks
++*
++*
++*******************************************************************************
++*/
++IHEVCD_ERROR_T ihevcd_check_out_buf_size(codec_t *ps_codec)
++{
++    ivd_out_bufdesc_t *ps_out_buffer = ps_codec->ps_out_buffer;
++    UWORD32 au4_min_out_buf_size[IVD_VIDDEC_MAX_IO_BUFFERS];
++    UWORD32 u4_min_num_out_bufs = 0, i;
++    UWORD32 wd, ht;
++
++    if(0 == ps_codec->i4_share_disp_buf)
++    {
++        wd = ps_codec->i4_disp_wd;
++        ht = ps_codec->i4_disp_ht;
++    }
++    else
++    {
++        /* In case of shared mode, do not check validity of ps_codec->ps_out_buffer */
++        return (IHEVCD_ERROR_T)IHEVCD_SUCCESS;
++    }
++
++    if(ps_codec->e_chroma_fmt == IV_YUV_420P)
++        u4_min_num_out_bufs = MIN_OUT_BUFS_420;
++    else if(ps_codec->e_chroma_fmt == IV_YUV_422ILE)
++        u4_min_num_out_bufs = MIN_OUT_BUFS_422ILE;
++    else if(ps_codec->e_chroma_fmt == IV_RGB_565)
++        u4_min_num_out_bufs = MIN_OUT_BUFS_RGB565;
++    else if(ps_codec->e_chroma_fmt == IV_RGBA_8888)
++        u4_min_num_out_bufs = MIN_OUT_BUFS_RGBA8888;
++    else if((ps_codec->e_chroma_fmt == IV_YUV_420SP_UV)
++                    || (ps_codec->e_chroma_fmt == IV_YUV_420SP_VU))
++        u4_min_num_out_bufs = MIN_OUT_BUFS_420SP;
++
++    if(ps_codec->e_chroma_fmt == IV_YUV_420P)
++    {
++        au4_min_out_buf_size[0] = (wd * ht);
++        au4_min_out_buf_size[1] = (wd * ht) >> 2;
++        au4_min_out_buf_size[2] = (wd * ht) >> 2;
++    }
++    else if(ps_codec->e_chroma_fmt == IV_YUV_422ILE)
++    {
++        au4_min_out_buf_size[0] = (wd * ht) * 2;
++        au4_min_out_buf_size[1] =
++                        au4_min_out_buf_size[2] = 0;
++    }
++    else if(ps_codec->e_chroma_fmt == IV_RGB_565)
++    {
++        au4_min_out_buf_size[0] = (wd * ht) * 2;
++        au4_min_out_buf_size[1] =
++                        au4_min_out_buf_size[2] = 0;
++    }
++    else if(ps_codec->e_chroma_fmt == IV_RGBA_8888)
++    {
++        au4_min_out_buf_size[0] = (wd * ht) * 4;
++        au4_min_out_buf_size[1] =
++                        au4_min_out_buf_size[2] = 0;
++    }
++    else if((ps_codec->e_chroma_fmt == IV_YUV_420SP_UV)
++                    || (ps_codec->e_chroma_fmt == IV_YUV_420SP_VU))
++    {
++        au4_min_out_buf_size[0] = (wd * ht);
++        au4_min_out_buf_size[1] = (wd * ht) >> 1;
++        au4_min_out_buf_size[2] = 0;
++    }
++
++    if(ps_out_buffer->u4_num_bufs < u4_min_num_out_bufs)
++    {
++        return (IHEVCD_ERROR_T)IV_FAIL;
++    }
++
++    for (i = 0 ; i < u4_min_num_out_bufs; i++)
++    {
++        if(ps_out_buffer->u4_min_out_buf_size[i] < au4_min_out_buf_size[i])
++        {
++            return (IHEVCD_ERROR_T)IV_FAIL;
++        }
++    }
++
++    return (IHEVCD_ERROR_T)IHEVCD_SUCCESS;
++}
++
+ /**
+ *******************************************************************************
+ *
+@@ -692,8 +791,6 @@ IHEVCD_ERROR_T ihevcd_parse_pic_init(codec_t *ps_codec)
+     ps_codec->s_parse.i4_error_code = IHEVCD_SUCCESS;
+     ps_sps = ps_codec->s_parse.ps_sps;
+     ps_slice_hdr = ps_codec->s_parse.ps_slice_hdr;
+-    /* If parse_pic_init is called, then slice data is present in the input bitstrea stream */
+-    ps_codec->i4_pic_present = 1;
+ 
+     /* Memset picture level intra map and transquant bypass map to zero */
+     num_min_cu = ((ps_sps->i2_pic_height_in_luma_samples + 7) / 8) * ((ps_sps->i2_pic_width_in_luma_samples + 63) / 64);
+@@ -713,6 +810,10 @@ IHEVCD_ERROR_T ihevcd_parse_pic_init(codec_t *ps_codec)
+         ps_codec->s_parse.i4_first_pic_init = 1;
+     }
+ 
++    /* Output buffer check */
++    ret = ihevcd_check_out_buf_size(ps_codec);
++    RETURN_IF((ret != (IHEVCD_ERROR_T)IHEVCD_SUCCESS), ret);
++
+     /* Initialize all the slice headers' slice addresses to zero */
+     {
+         WORD32 slice_idx;
+@@ -1156,6 +1257,8 @@ IHEVCD_ERROR_T ihevcd_parse_pic_init(codec_t *ps_codec)
+         }
+     }
+ 
++    /* If parse_pic_init is called, then slice data is present in the input bitstrea stream */
++    ps_codec->i4_pic_present = 1;
+ 
+     return ret;
+ }

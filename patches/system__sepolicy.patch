@@ -1,0 +1,404 @@
+diff --git a/system/sepolicy/app.te b/system/sepolicy/app.te
+index e9dd7b39ad62f4f0c4c48f3030d0a975ba19f163..1e3d16aa34d9c542bd175b393a71698fa094d6bd 100644
+--- a/system/sepolicy/app.te
++++ b/system/sepolicy/app.te
+@@ -362,7 +362,7 @@ neverallow appdomain exec_type:file
+ # This is the default type for anything under /data not otherwise
+ # specified in file_contexts.  Define a different type for portions
+ # that should be writable by apps.
+-neverallow appdomain system_data_file:dir_file_class_set
++neverallow { appdomain -interfacer } system_data_file:dir_file_class_set
+     { create write setattr relabelfrom relabelto append unlink link rename };
+ 
+ # Write to various other parts of /data.
+@@ -456,3 +456,7 @@ neverallow {
+ # Foreign dex profiles are just markers. Prevent apps to do anything but touch them.
+ neverallow appdomain user_profile_foreign_dex_data_file:file rw_file_perms;
+ neverallow appdomain user_profile_foreign_dex_data_file:dir { open getattr read ioctl remove_name };
++
++# Themed resources (i.e. composed icons)
++allow appdomain theme_data_file:dir r_dir_perms;
++allow appdomain theme_data_file:file r_file_perms;
+diff --git a/system/sepolicy/bootanim.te b/system/sepolicy/bootanim.te
+index c3091ab4f1798078d18a8fe8194d949284958129..2356d8187d266a93978daaaf485e4d0bce8b88ed 100644
+--- a/system/sepolicy/bootanim.te
++++ b/system/sepolicy/bootanim.te
+@@ -32,3 +32,8 @@ r_dir_file(bootanim, cgroup)
+ 
+ # System file accesses.
+ allow bootanim system_file:dir r_dir_perms;
++
++# Themed resources (bootanimation)
++allow bootanim theme_data_file:dir search;
++allow bootanim theme_data_file:file r_file_perms;
++allow bootanim system_data_file:file open;
+diff --git a/system/sepolicy/domain.te b/system/sepolicy/domain.te
+index 45569de4cb40901bc52014f01254e6d763a1a5bb..b2e1d6c4d8601f5daaa22bcc9b6417d68527216b 100644
+--- a/system/sepolicy/domain.te
++++ b/system/sepolicy/domain.te
+@@ -280,7 +280,7 @@ neverallow {
+     userdebug_or_eng(`-su')
+     -system_server
+     -zygote
+-} { file_type -system_file -exec_type -postinstall_file }:file execute;
++} { file_type -system_file -exec_type -postinstall_file -ics_blob_file   -ics_audio_blob_file -ics_camera_blob_file }:file execute;
+ neverallow {
+     domain
+     -appdomain # for oemfs
+@@ -304,10 +304,10 @@ neverallow { domain userdebug_or_eng(`-shell') } nativetest_data_file:file no_x_
+ 
+ # Only the init property service should write to /data/property and /dev/__properties__
+ neverallow { domain -init } property_data_file:dir no_w_dir_perms;
+-neverallow { domain -init } property_data_file:file { no_w_file_perms no_x_file_perms };
+-neverallow { domain -init } property_type:file { no_w_file_perms no_x_file_perms };
+-neverallow { domain -init } properties_device:file { no_w_file_perms no_x_file_perms };
+-neverallow { domain -init } properties_serial:file { no_w_file_perms no_x_file_perms };
++neverallow { domain -init } property_data_file:file no_w_file_perms;
++neverallow { domain -init } property_type:file no_w_file_perms;
++neverallow { domain -init } properties_device:file no_w_file_perms;
++neverallow { domain -init } properties_serial:file no_w_file_perms;
+ 
+ # Only recovery should be doing writes to /system
+ neverallow { domain -recovery } { system_file exec_type }:dir_file_class_set
+@@ -375,6 +375,7 @@ neverallow {
+   -init # TODO: limit init to relabelfrom for files
+   -zygote
+   -installd
++  -interfacer
+   -postinstall_dexopt
+   -cppreopts
+   -dex2oat
+@@ -430,10 +431,14 @@ neverallow { domain userdebug_or_eng(`-dumpstate -shell -su') } su_exec:file no_
+ # which, long term, need to go away.
+ neverallow * {
+   file_type
++  -system_file      # needs to die. b/20013628
+   -system_data_file
+   -apk_data_file
+   -app_data_file
+   -asec_public_file
++  -ics_blob_file
++  -ics_audio_blob_file
++  -ics_camera_blob_file
+ }:file execmod;
+ 
+ # Do not allow making the stack or heap executable.
+@@ -441,9 +446,9 @@ neverallow * {
+ # required by some device-specific service domains.
+ neverallow * self:process { execstack execheap };
+ 
+-# prohibit non-zygote spawned processes from using shared libraries
++# TODO: prohibit non-zygote spawned processes from using shared libraries
+ # with text relocations. b/20013628 .
+-neverallow { domain -appdomain } file_type:file execmod;
++# neverallow { domain -appdomain } file_type:file execmod;
+ 
+ neverallow { domain -init } proc:{ file dir } mounton;
+ 
+@@ -468,6 +473,7 @@ neverallow {
+   -system_server
+   -system_app
+   -init
++  -interfacer
+   -installd # for relabelfrom and unlink, check for this in explicit neverallow
+ } system_data_file:file no_w_file_perms;
+ # do not grant anything greater than r_file_perms and relabelfrom unlink
+diff --git a/system/sepolicy/drmserver.te b/system/sepolicy/drmserver.te
+index 9130e0b4caf919bcf6f785e73c7d652c2545e7bf..6d3883f33079bc79734b5e956487c8e9f72001cd 100644
+--- a/system/sepolicy/drmserver.te
++++ b/system/sepolicy/drmserver.te
+@@ -54,3 +54,7 @@ allow drmserver drmserver_service:service_manager { add find };
+ allow drmserver permission_service:service_manager find;
+ 
+ selinux_check_access(drmserver)
++
++# Themed resources (i.e. composed icons)
++allow drmserver theme_data_file:dir r_dir_perms;
++allow drmserver theme_data_file:file r_file_perms;
+diff --git a/system/sepolicy/file.te b/system/sepolicy/file.te
+index 87cec82954438ffcfbe5630e406209e044031f82..4e3b38c15ee9c8349b1901b7aab2847eace87a48 100644
+--- a/system/sepolicy/file.te
++++ b/system/sepolicy/file.te
+@@ -260,3 +260,11 @@ allow postinstall_file self:filesystem associate;
+ # Should be:
+ #   type apk_data_file, file_type, data_file_type;
+ neverallow fs_type file_type:filesystem associate;
++
++# ICS blobs
++type ics_blob_file, file_type;
++type ics_audio_blob_file, file_type;
++type ics_camera_blob_file, file_type;
++
++# Themes
++type theme_data_file, file_type, data_file_type;
+diff --git a/system/sepolicy/file_contexts b/system/sepolicy/file_contexts
+index 085a57bb6a2025247bd4e69ecf9417de550f9fe3..3bdad354600130bee441863ff92ab71991254214 100644
+--- a/system/sepolicy/file_contexts
++++ b/system/sepolicy/file_contexts
+@@ -402,3 +402,18 @@
+ /mnt/user(/.*)?             u:object_r:mnt_user_file:s0
+ /mnt/runtime(/.*)?          u:object_r:storage_file:s0
+ /storage(/.*)?              u:object_r:storage_file:s0
++
++#############################
++# ICS blobs
++/system/vendor/lib/hw/gralloc.tegra.so         u:object_r:ics_blob_file:s0
++/system/vendor/lib/egl/libEGL_tegra.so         u:object_r:ics_blob_file:s0
++/system/vendor/lib/egl/libGLESv1_CM_tegra.so   u:object_r:ics_blob_file:s0
++/system/vendor/lib/egl/libGLESv2_tegra.so      u:object_r:ics_blob_file:s0
++/system/vendor/lib/libnv(.*)\.so               u:object_r:ics_blob_file:s0
++/system/vendor/lib/libardrv_dynamic.so         u:object_r:ics_blob_file:s0
++/system/vendor/lib/libcgdrv.so                 u:object_r:ics_blob_file:s0
++/system/vendor/lib/libsecril-client.so         u:object_r:ics_audio_blob_file:s0
++/system/vendor/lib/hw/camera.vendor.tegra.so   u:object_r:ics_camera_blob_file:s0
++
++# Themes
++/data/system/theme(/.*)?  u:object_r:theme_data_file:s0
+diff --git a/system/sepolicy/interfacer.te b/system/sepolicy/interfacer.te
+new file mode 100644
+index 0000000000000000000000000000000000000000..45dcd6b4faaaef8d17afbffa2d1273fec8232743
+--- /dev/null
++++ b/system/sepolicy/interfacer.te
+@@ -0,0 +1,63 @@
++#
++# Theme Interfacer needs additional permissions when not running with system_server
++# projekt.interfacer.
++#
++#
++type interfacer, domain;
++
++# Add Theme Interfacer to domains
++net_domain(interfacer)
++app_domain(interfacer)
++binder_service(interfacer)
++
++# Modify system dalvik-cache
++allow interfacer dalvikcache_data_file:dir r_dir_perms;
++allow interfacer dalvikcache_data_file:file rw_file_perms;
++
++# Read and write /data/data subdirectory.
++allow interfacer system_app_data_file:dir create_dir_perms;
++allow interfacer system_app_data_file:{ file lnk_file } create_file_perms;
++
++# /data/resource-cache
++r_dir_file(interfacer, resourcecache_data_file)
++
++# Read wallpaper file.
++allow interfacer wallpaper_file:file r_file_perms;
++
++# Read icon file.
++allow interfacer icon_file:file r_file_perms;
++
++# Set bootanimation
++allow interfacer bootanim:process { getsched setsched };
++
++# Backup of wallpaper imagery uses temporary hard links to avoid data churn
++allow interfacer { system_data_file wallpaper_file }:file link;
++
++# Manage ringtones.
++allow interfacer ringtone_file:dir { create_dir_perms relabelto };
++allow interfacer ringtone_file:file create_file_perms;
++
++# System file accesses.
++allow interfacer kernel:system module_request;
++allow interfacer system_data_file:dir create_dir_perms;
++allow interfacer system_data_file:file create_file_perms;
++allow interfacer system_file:dir { r_dir_perms rmdir };
++
++# Allow handling of theme assets
++allow interfacer theme_data_file:dir create_dir_perms;
++allow interfacer theme_data_file:file create_file_perms;
++
++# Modify system properties
++set_prop(interfacer, theme_prop)
++
++# Edit files in /sdcard
++allow interfacer media_rw_data_file:dir rw_dir_perms;
++allow interfacer media_rw_data_file:file rw_file_perms;
++
++# Services
++allow interfacer activity_service:service_manager find;
++allow interfacer connectivity_service:service_manager find;
++allow interfacer display_service:service_manager find;
++allow interfacer mount_service:service_manager find;
++allow interfacer network_management_service:service_manager find;
++allow interfacer overlay_service:service_manager find;
+diff --git a/system/sepolicy/mediaserver.te b/system/sepolicy/mediaserver.te
+index 5fbaa30305a47a70eadfd5760c7b604e58c9c55a..6a262c15f807e7ace787d5fd328bade1d940a50d 100644
+--- a/system/sepolicy/mediaserver.te
++++ b/system/sepolicy/mediaserver.te
+@@ -133,3 +133,7 @@ neverallow mediaserver { file_type fs_type }:file execute_no_trans;
+ 
+ # do not allow privileged socket ioctl commands
+ neverallowxperm mediaserver domain:{ rawip_socket tcp_socket udp_socket } ioctl priv_sock_ioctls;
++
++# Themed resources (i.e. composed icons)
++allow mediaserver theme_data_file:dir r_dir_perms;
++allow mediaserver theme_data_file:file r_file_perms;
+diff --git a/system/sepolicy/property.te b/system/sepolicy/property.te
+index af7013f4c9526725dc68f2c798dc47ad2430e6ef..44f15bb9c8ade3cb4d28736e05c40dee0dfb7f37 100644
+--- a/system/sepolicy/property.te
++++ b/system/sepolicy/property.te
+@@ -38,5 +38,6 @@ type dalvik_prop, property_type, core_property_type;
+ type config_prop, property_type, core_property_type;
+ type device_logging_prop, property_type;
+ type safemode_prop, property_type;
++type theme_prop, property_type;
+ 
+ allow property_type tmpfs:filesystem associate;
+diff --git a/system/sepolicy/property_contexts b/system/sepolicy/property_contexts
+index 4368a989b938dc118afef1487b370ed4bf988f83..0280e7a2ca41893595c7ee6226a0c4a5e6a8c347 100644
+--- a/system/sepolicy/property_contexts
++++ b/system/sepolicy/property_contexts
+@@ -23,6 +23,7 @@ ro.hw.                  u:object_r:system_prop:s0
+ sys.                    u:object_r:system_prop:s0
+ sys.cppreopt            u:object_r:cppreopt_prop:s0
+ sys.powerctl            u:object_r:powerctl_prop:s0
++sys.refresh_theme       u:object_r:theme_prop:s0
+ sys.usb.ffs.            u:object_r:ffs_prop:s0
+ service.                u:object_r:system_prop:s0
+ wlan.                   u:object_r:system_prop:s0
+diff --git a/system/sepolicy/seapp_contexts b/system/sepolicy/seapp_contexts
+index 5d5ad751228ef3657ea80db0f0850a6a559d58b0..5dc518dc190c84fe037c794cc9f4754d8d746899 100644
+--- a/system/sepolicy/seapp_contexts
++++ b/system/sepolicy/seapp_contexts
+@@ -97,3 +97,4 @@ user=_app seinfo=platform domain=platform_app type=app_data_file levelFrom=user
+ user=_app isAutoPlayApp=true domain=autoplay_app type=autoplay_data_file levelFrom=all
+ user=_app isPrivApp=true domain=priv_app type=app_data_file levelFrom=user
+ user=_app domain=untrusted_app type=app_data_file levelFrom=user
++user=system isPrivApp=true domain=interfacer seinfo=platform name=projekt.interfacer type=system_app_data_file
+diff --git a/system/sepolicy/service.te b/system/sepolicy/service.te
+index 9a77ce270295f32d3406fe0e552b3a3abeb5ee69..884c6ba659ff6770396b650a8f50ad487627468e 100644
+--- a/system/sepolicy/service.te
++++ b/system/sepolicy/service.te
+@@ -63,6 +63,7 @@ type hardware_properties_service, app_api_service, system_server_service, servic
+ type hdmi_control_service, system_api_service, system_server_service, service_manager_type;
+ type input_method_service, app_api_service, system_server_service, service_manager_type;
+ type input_service, app_api_service, system_server_service, service_manager_type;
++type interfacer_service, app_api_service, system_server_service, service_manager_type;
+ type imms_service, app_api_service, system_server_service, service_manager_type;
+ type jobscheduler_service, app_api_service, system_server_service, service_manager_type;
+ type launcherapps_service, app_api_service, system_server_service, service_manager_type;
+@@ -81,6 +82,7 @@ type network_score_service, system_api_service, system_server_service, service_m
+ type network_time_update_service, system_server_service, service_manager_type;
+ type notification_service, app_api_service, system_server_service, service_manager_type;
+ type otadexopt_service, system_server_service, service_manager_type;
++type overlay_service, app_api_service, system_server_service, service_manager_type;
+ type package_service, app_api_service, system_server_service, service_manager_type;
+ type permission_service, app_api_service, system_server_service, service_manager_type;
+ type persistent_data_block_service, system_api_service, system_server_service, service_manager_type;
+diff --git a/system/sepolicy/service_contexts b/system/sepolicy/service_contexts
+index fffbd4d3f482eb55e681af73315fa345afaaa83b..7112450dd85366c5b06c7b75b842812544d78572 100644
+--- a/system/sepolicy/service_contexts
++++ b/system/sepolicy/service_contexts
+@@ -57,6 +57,7 @@ iphonesubinfo2                            u:object_r:radio_service:s0
+ iphonesubinfo                             u:object_r:radio_service:s0
+ ims                                       u:object_r:radio_service:s0
+ imms                                      u:object_r:imms_service:s0
++interfacer                                u:object_r:interfacer_service:s0
+ isms_msim                                 u:object_r:radio_service:s0
+ isms2                                     u:object_r:radio_service:s0
+ isms                                      u:object_r:radio_service:s0
+@@ -93,6 +94,7 @@ network_time_update_service               u:object_r:network_time_update_service
+ nfc                                       u:object_r:nfc_service:s0
+ notification                              u:object_r:notification_service:s0
+ otadexopt                                 u:object_r:otadexopt_service:s0
++overlay                                   u:object_r:overlay_service:s0
+ package                                   u:object_r:package_service:s0
+ permission                                u:object_r:permission_service:s0
+ persistent_data_block                     u:object_r:persistent_data_block_service:s0
+diff --git a/system/sepolicy/system_app.te b/system/sepolicy/system_app.te
+index 50320c5c7e2027f2f1365684307d265c52954270..afd65d7a65616fc0b166e15d2415a49c2825ab3a 100644
+--- a/system/sepolicy/system_app.te
++++ b/system/sepolicy/system_app.te
+@@ -75,3 +75,7 @@ allow system_app sysfs_zram:dir search;
+ allow system_app sysfs_zram:file r_file_perms;
+ 
+ control_logd(system_app)
++
++# Themes
++allow system_app theme_data_file:dir create_dir_perms;
++allow system_app theme_data_file:file create_file_perms;
+diff --git a/system/sepolicy/system_server.te b/system/sepolicy/system_server.te
+index 03a7ef39dc52cd10bdc35757936e7e4dbb53fb22..056919f0059cc1f8e4e2d99b25da22bc2139df22 100644
+--- a/system/sepolicy/system_server.te
++++ b/system/sepolicy/system_server.te
+@@ -54,16 +54,13 @@ allow system_server self:capability {
+     net_raw
+     sys_boot
+     sys_nice
+-    sys_resource
++    sys_ptrace
+     sys_time
+     sys_tty_config
+ };
+ 
+ wakelock_use(system_server)
+ 
+-# Triggered by /proc/pid accesses, not allowed.
+-dontaudit system_server self:capability sys_ptrace;
+-
+ # Trigger module auto-load.
+ allow system_server kernel:system module_request;
+ 
+@@ -351,6 +348,9 @@ set_prop(system_server, ctl_bugreport_prop)
+ # cppreopt property
+ set_prop(system_server, cppreopt_prop)
+ 
++# theme property
++get_prop(system_server, theme_prop)
++
+ # Create a socket for receiving info from wpa.
+ type_transition system_server wifi_data_file:sock_file system_wpa_socket;
+ type_transition system_server wpa_socket:sock_file system_wpa_socket;
+@@ -435,12 +435,14 @@ allow system_server batteryproperties_service:service_manager find;
+ allow system_server keystore_service:service_manager find;
+ allow system_server gatekeeper_service:service_manager find;
+ allow system_server fingerprintd_service:service_manager find;
++allow system_server interfacer_service:service_manager find;
+ allow system_server mediaserver_service:service_manager find;
+ allow system_server mediaextractor_service:service_manager find;
+ allow system_server mediacodec_service:service_manager find;
+ allow system_server mediadrmserver_service:service_manager find;
+ allow system_server netd_service:service_manager find;
+ allow system_server nfc_service:service_manager find;
++allow system_server overlay_service:service_manager find;
+ allow system_server radio_service:service_manager find;
+ allow system_server system_server_service:service_manager { add find };
+ allow system_server surfaceflinger_service:service_manager find;
+@@ -527,6 +529,9 @@ allow system_server media_rw_data_file:dir search;
+ # Allow invoking tools like "timeout"
+ allow system_server toolbox_exec:file rx_file_perms;
+ 
++# Allow `search` in theme_data_file directory
++allow system_server theme_data_file:dir search;
++
+ # Postinstall
+ #
+ # For OTA dexopt, allow calls coming from postinstall.
+diff --git a/system/sepolicy/untrusted_app.te b/system/sepolicy/untrusted_app.te
+index 35c811c5935cfd6c021a224623c4defdc1e3e743..346f3c62b23cb8955d2d2c7fdcd91cb7fed1e47b 100644
+--- a/system/sepolicy/untrusted_app.te
++++ b/system/sepolicy/untrusted_app.te
+@@ -110,6 +110,9 @@ allow untrusted_app sysfs_hwrandom:file r_file_perms;
+ allow untrusted_app preloads_data_file:dir r_dir_perms;
+ allow untrusted_app preloads_data_file:file r_file_perms;
+ 
++# Allow AOPT to call module_request
++allow untrusted_app kernel:system module_request;
++
+ ###
+ ### neverallow rules
+ ###
+diff --git a/system/sepolicy/zygote.te b/system/sepolicy/zygote.te
+index c6b343cd04f7c1615cd5962a92a7e365763e0e9b..c650c178c2bc14cf7523f9e3b3ecf1a13c221c86 100644
+--- a/system/sepolicy/zygote.te
++++ b/system/sepolicy/zygote.te
+@@ -104,3 +104,7 @@ neverallow zygote {
+   data_file_type
+   -dalvikcache_data_file # map PROT_EXEC
+ }:file no_x_file_perms;
++
++# Themes
++allow zygote theme_data_file:file r_file_perms;
++allow zygote theme_data_file:dir r_dir_perms;

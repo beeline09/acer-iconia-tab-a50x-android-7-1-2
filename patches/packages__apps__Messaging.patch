@@ -1,0 +1,28 @@
+diff --git a/packages/apps/Messaging/src/com/android/messaging/datamodel/media/GifImageResource.java b/packages/apps/Messaging/src/com/android/messaging/datamodel/media/GifImageResource.java
+index d50cf4753cbcc51cda8762d0f6eee707c2e83b28..6801165cc3ba8df129dabd46794bb777357d0f26 100644
+--- a/packages/apps/Messaging/src/com/android/messaging/datamodel/media/GifImageResource.java
++++ b/packages/apps/Messaging/src/com/android/messaging/datamodel/media/GifImageResource.java
+@@ -23,6 +23,7 @@ import android.support.rastermill.FrameSequence;
+ import android.support.rastermill.FrameSequenceDrawable;
+ 
+ import com.android.messaging.util.Assert;
++import com.android.messaging.util.LogUtil;
+ 
+ import java.io.IOException;
+ import java.io.InputStream;
+@@ -55,7 +56,14 @@ public class GifImageResource extends ImageResource {
+ 
+     @Override
+     public Drawable getDrawable(Resources resources) {
+-        return new FrameSequenceDrawable(mFrameSequence);
++        try {
++            return new FrameSequenceDrawable(mFrameSequence);
++        } catch (final Exception e) {
++            // Malicious gif images can make platform throw different kind of exceptions. Catch
++            // them all.
++            LogUtil.e(LogUtil.BUGLE_TAG, "Error getting drawable for GIF", e);
++            return null;
++        }
+     }
+ 
+     @Override

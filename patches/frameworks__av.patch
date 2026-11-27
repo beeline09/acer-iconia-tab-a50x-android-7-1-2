@@ -1,0 +1,3660 @@
+diff --git a/frameworks/av/camera/CameraParameters.cpp b/frameworks/av/camera/CameraParameters.cpp
+index 68969cf649d1dc9734e6e1723c4444e518f431a3..de8ac2ffce2ded6c5b1f6c630e03fc2aaf7be755 100644
+--- a/frameworks/av/camera/CameraParameters.cpp
++++ b/frameworks/av/camera/CameraParameters.cpp
+@@ -237,6 +237,9 @@ void CameraParameters::unflatten(const String8 &params)
+ 
+ void CameraParameters::set(const char *key, const char *value)
+ {
++    if (key == NULL || value == NULL)
++        return;
++
+     // XXX i think i can do this with strspn()
+     if (strchr(key, '=') || strchr(key, ';')) {
+         //XXX ALOGE("Key \"%s\"contains invalid character (= or ;)", key);
+diff --git a/frameworks/av/camera/cameraserver/Android.mk b/frameworks/av/camera/cameraserver/Android.mk
+index 7e36c5e74aeb9107bb4125690f54fb31029915fc..aca7a190c60b88c2c79dfc9dae7ef37e4c9f22f6 100644
+--- a/frameworks/av/camera/cameraserver/Android.mk
++++ b/frameworks/av/camera/cameraserver/Android.mk
+@@ -14,6 +14,9 @@
+ 
+ LOCAL_PATH:= $(call my-dir)
+ 
++ifeq ($(TARGET_HAS_LEGACY_CAMERA_HAL1),true)
++$(warning Target has integrated cameraserver into mediaserver. This is weakening security measures introduced in 7.0)
++else
+ include $(CLEAR_VARS)
+ 
+ LOCAL_SRC_FILES:= \
+@@ -34,3 +37,4 @@ LOCAL_CFLAGS += -Wall -Wextra -Werror -Wno-unused-parameter
+ LOCAL_INIT_RC := cameraserver.rc
+ 
+ include $(BUILD_EXECUTABLE)
++endif
+diff --git a/frameworks/av/camera/cameraserver/cameraserver.rc b/frameworks/av/camera/cameraserver/cameraserver.rc
+index fea5a1d5c6e45ed057fd201e6d8a9816fb594a40..b10f71d60fa67e9c5d658fac708e287d75be74b4 100644
+--- a/frameworks/av/camera/cameraserver/cameraserver.rc
++++ b/frameworks/av/camera/cameraserver/cameraserver.rc
+@@ -1,6 +1,6 @@
+ service cameraserver /system/bin/cameraserver
+     class main
+     user cameraserver
+-    group audio camera input drmrpc
++    group audio camera input drmrpc readproc inet media mediadrm net_bt net_bt_admin net_bw_acct
+     ioprio rt 4
+     writepid /dev/cpuset/camera-daemon/tasks /dev/stune/top-app/tasks
+diff --git a/frameworks/av/cmds/stagefright/stagefright.cpp b/frameworks/av/cmds/stagefright/stagefright.cpp
+index ca68722c5ae7d914a7b9a2e12c5c7242e923e9ce..cd284f6972c75263da095a08d82bad47a0aafa63 100644
+--- a/frameworks/av/cmds/stagefright/stagefright.cpp
++++ b/frameworks/av/cmds/stagefright/stagefright.cpp
+@@ -1037,6 +1037,10 @@ int main(int argc, char **argv) {
+                 bool haveVideo = false;
+                 for (size_t i = 0; i < numTracks; ++i) {
+                     sp<IMediaSource> source = extractor->getTrack(i);
++                    if (source == nullptr) {
++                        fprintf(stderr, "skip NULL track %zu, track count %zu.\n", i, numTracks);
++                        continue;
++                    }
+ 
+                     const char *mime;
+                     CHECK(source->getFormat()->findCString(
+@@ -1099,6 +1103,10 @@ int main(int argc, char **argv) {
+                 }
+ 
+                 mediaSource = extractor->getTrack(i);
++                if (mediaSource == nullptr) {
++                    fprintf(stderr, "skip NULL track %zu, total tracks %zu.\n", i, numTracks);
++                    return -1;
++                }
+             }
+         }
+ 
+diff --git a/frameworks/av/cmds/stagefright/stream.cpp b/frameworks/av/cmds/stagefright/stream.cpp
+index bca383211162253b3ac260593258daf4dfe48af0..cf593577f3783455bceff880f1e4053b988251c7 100644
+--- a/frameworks/av/cmds/stagefright/stream.cpp
++++ b/frameworks/av/cmds/stagefright/stream.cpp
+@@ -171,7 +171,8 @@ MyConvertingStreamSource::MyConvertingStreamSource(const char *filename)
+     mWriter = new MPEG2TSWriter(
+             this, &MyConvertingStreamSource::WriteDataWrapper);
+ 
+-    for (size_t i = 0; i < extractor->countTracks(); ++i) {
++    size_t numTracks = extractor->countTracks();
++    for (size_t i = 0; i < numTracks; ++i) {
+         const sp<MetaData> &meta = extractor->getTrackMetaData(i);
+ 
+         const char *mime;
+@@ -181,7 +182,12 @@ MyConvertingStreamSource::MyConvertingStreamSource(const char *filename)
+             continue;
+         }
+ 
+-        CHECK_EQ(mWriter->addSource(extractor->getTrack(i)), (status_t)OK);
++        sp<IMediaSource> track = extractor->getTrack(i);
++        if (track == nullptr) {
++            fprintf(stderr, "skip NULL track %zu, total tracks %zu\n", i, numTracks);
++            continue;
++        }
++        CHECK_EQ(mWriter->addSource(track), (status_t)OK);
+     }
+ 
+     CHECK_EQ(mWriter->start(), (status_t)OK);
+diff --git a/frameworks/av/drm/mediadrm/plugins/clearkey/InitDataParser.cpp b/frameworks/av/drm/mediadrm/plugins/clearkey/InitDataParser.cpp
+index 0216b8d1a919cc7d396ec147728e4ce08ba35c09..6a4f8d569544f026b747e278b3fd9475f9406df1 100644
+--- a/frameworks/av/drm/mediadrm/plugins/clearkey/InitDataParser.cpp
++++ b/frameworks/av/drm/mediadrm/plugins/clearkey/InitDataParser.cpp
+@@ -114,7 +114,7 @@ android::status_t InitDataParser::parsePssh(const Vector<uint8_t>& initData,
+     memcpy(&keyIdCount, &initData[readPosition], sizeof(keyIdCount));
+     keyIdCount = ntohl(keyIdCount);
+     readPosition += sizeof(keyIdCount);
+-    if (readPosition + (keyIdCount * kKeyIdSize) !=
++    if (readPosition + ((uint64_t)keyIdCount * kKeyIdSize) !=
+             initData.size() - sizeof(uint32_t)) {
+         return android::ERROR_DRM_CANNOT_HANDLE;
+     }
+diff --git a/frameworks/av/include/media/IMediaExtractor.h b/frameworks/av/include/media/IMediaExtractor.h
+index 34b15e92876785e396274c8e389190ccbe093e27..743ef7f834a9660000e7f7116838ebb3b987bd52 100644
+--- a/frameworks/av/include/media/IMediaExtractor.h
++++ b/frameworks/av/include/media/IMediaExtractor.h
+@@ -30,6 +30,9 @@ public:
+     DECLARE_META_INTERFACE(MediaExtractor);
+ 
+     virtual size_t countTracks() = 0;
++    // This function could return NULL IMediaSource even when index is within the
++    // track count returned by countTracks, since it's possible the track is malformed
++    // and it's not detected during countTracks call.
+     virtual sp<IMediaSource> getTrack(size_t index) = 0;
+ 
+     enum GetTrackMetaDataFlags {
+diff --git a/frameworks/av/media/libeffects/downmix/EffectDownmix.c b/frameworks/av/media/libeffects/downmix/EffectDownmix.c
+index 9823c55167031c4f138fb226e85b54f0d7a4bf09..cb4be750320b9f2eacf8eb1474b449aee88acce8 100644
+--- a/frameworks/av/media/libeffects/downmix/EffectDownmix.c
++++ b/frameworks/av/media/libeffects/downmix/EffectDownmix.c
+@@ -445,6 +445,10 @@ static int Downmix_Command(effect_handle_t self, uint32_t cmdCode, uint32_t cmdS
+             return -EINVAL;
+         }
+         effect_param_t *cmd = (effect_param_t *) pCmdData;
++        if (cmd->psize != sizeof(int32_t)) {
++            android_errorWriteLog(0x534e4554, "63662938");
++            return -EINVAL;
++        }
+         *(int *)pReplyData = Downmix_setParameter(pDownmixer, *(int32_t *)cmd->data,
+                 cmd->vsize, cmd->data + sizeof(int32_t));
+         break;
+diff --git a/frameworks/av/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp b/frameworks/av/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp
+index 592ec130ae13b7f8e7d993de38b382f8f90bc15a..8a248e50cfdafec83314c591342d34ce04c33f59 100644
+--- a/frameworks/av/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp
++++ b/frameworks/av/media/libeffects/lvm/wrapper/Bundle/EffectBundle.cpp
+@@ -33,6 +33,15 @@
+ // effect_handle_t interface implementation for bass boost
+ extern "C" const struct effect_interface_s gLvmEffectInterface;
+ 
++// Turn on VERY_VERY_VERBOSE_LOGGING to log parameter get and set for effects.
++
++//#define VERY_VERY_VERBOSE_LOGGING
++#ifdef VERY_VERY_VERBOSE_LOGGING
++#define ALOGVV ALOGV
++#else
++#define ALOGVV(a...) do { } while (false)
++#endif
++
+ #define LVM_ERROR_CHECK(LvmStatus, callingFunc, calledFunc){\
+         if (LvmStatus == LVM_NULLADDRESS){\
+             ALOGV("\tLVM_ERROR : Parameter error - "\
+@@ -138,23 +147,43 @@ int  LvmEffect_disable         (EffectContext *pContext);
+ void LvmEffect_free            (EffectContext *pContext);
+ int  Effect_setConfig          (EffectContext *pContext, effect_config_t *pConfig);
+ void Effect_getConfig          (EffectContext *pContext, effect_config_t *pConfig);
+-int  BassBoost_setParameter    (EffectContext *pContext, void *pParam, void *pValue);
++int  BassBoost_setParameter    (EffectContext *pContext,
++                                uint32_t       paramSize,
++                                void          *pParam,
++                                uint32_t       valueSize,
++                                void          *pValue);
+ int  BassBoost_getParameter    (EffectContext *pContext,
+-                               void           *pParam,
+-                               uint32_t       *pValueSize,
+-                               void           *pValue);
+-int  Virtualizer_setParameter  (EffectContext *pContext, void *pParam, void *pValue);
++                                uint32_t       paramSize,
++                                void          *pParam,
++                                uint32_t      *pValueSize,
++                                void          *pValue);
++int  Virtualizer_setParameter  (EffectContext *pContext,
++                                uint32_t       paramSize,
++                                void          *pParam,
++                                uint32_t       valueSize,
++                                void          *pValue);
+ int  Virtualizer_getParameter  (EffectContext *pContext,
+-                               void           *pParam,
+-                               uint32_t       *pValueSize,
+-                               void           *pValue);
+-int  Equalizer_setParameter    (EffectContext *pContext, void *pParam, void *pValue);
++                                uint32_t       paramSize,
++                                void          *pParam,
++                                uint32_t      *pValueSize,
++                                void          *pValue);
++int  Equalizer_setParameter    (EffectContext *pContext,
++                                uint32_t       paramSize,
++                                void          *pParam,
++                                uint32_t       valueSize,
++                                void          *pValue);
+ int  Equalizer_getParameter    (EffectContext *pContext,
++                                uint32_t       paramSize,
+                                 void          *pParam,
+                                 uint32_t      *pValueSize,
+                                 void          *pValue);
+-int  Volume_setParameter       (EffectContext *pContext, void *pParam, void *pValue);
++int  Volume_setParameter       (EffectContext *pContext,
++                                uint32_t       paramSize,
++                                void          *pParam,
++                                uint32_t       valueSize,
++                                void          *pValue);
+ int  Volume_getParameter       (EffectContext *pContext,
++                                uint32_t       paramSize,
+                                 void          *pParam,
+                                 uint32_t      *pValueSize,
+                                 void          *pValue);
+@@ -2008,61 +2037,54 @@ int32_t VolumeEnableStereoPosition(EffectContext *pContext, uint32_t enabled){
+ //
+ //----------------------------------------------------------------------------
+ 
+-int BassBoost_getParameter(EffectContext     *pContext,
+-                           void              *pParam,
+-                           uint32_t          *pValueSize,
+-                           void              *pValue){
++int BassBoost_getParameter(EffectContext *pContext,
++                           uint32_t       paramSize,
++                           void          *pParam,
++                           uint32_t      *pValueSize,
++                           void          *pValue) {
+     int status = 0;
+-    int32_t *pParamTemp = (int32_t *)pParam;
+-    int32_t param = *pParamTemp++;
+-    int32_t param2;
+-    char *name;
++    int32_t *params = (int32_t *)pParam;
+ 
+-    //ALOGV("\tBassBoost_getParameter start");
++    ALOGVV("%s start", __func__);
+ 
+-    switch (param){
++    if (paramSize < sizeof(int32_t)) {
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
+         case BASSBOOST_PARAM_STRENGTH_SUPPORTED:
+-            if (*pValueSize != sizeof(uint32_t)){
+-                ALOGV("\tLVM_ERROR : BassBoost_getParameter() invalid pValueSize1 %d", *pValueSize);
+-                return -EINVAL;
+-            }
+-            *pValueSize = sizeof(uint32_t);
+-            break;
+-        case BASSBOOST_PARAM_STRENGTH:
+-            if (*pValueSize != sizeof(int16_t)){
+-                ALOGV("\tLVM_ERROR : BassBoost_getParameter() invalid pValueSize2 %d", *pValueSize);
+-                return -EINVAL;
++            if (*pValueSize != sizeof(uint32_t)) {  // legacy: check equality here.
++                ALOGV("%s BASSBOOST_PARAM_STRENGTH_SUPPORTED invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
+             }
+-            *pValueSize = sizeof(int16_t);
+-            break;
++            // no need to set *pValueSize
+ 
+-        default:
+-            ALOGV("\tLVM_ERROR : BassBoost_getParameter() invalid param %d", param);
+-            return -EINVAL;
+-    }
+-
+-    switch (param){
+-        case BASSBOOST_PARAM_STRENGTH_SUPPORTED:
+             *(uint32_t *)pValue = 1;
+-
+-            //ALOGV("\tBassBoost_getParameter() BASSBOOST_PARAM_STRENGTH_SUPPORTED Value is %d",
+-            //        *(uint32_t *)pValue);
++            ALOGVV("%s BASSBOOST_PARAM_STRENGTH_SUPPORTED %u", __func__, *(uint32_t *)pValue);
+             break;
+ 
+         case BASSBOOST_PARAM_STRENGTH:
+-            *(int16_t *)pValue = BassGetStrength(pContext);
++            if (*pValueSize != sizeof(int16_t)) {  // legacy: check equality here.
++                ALOGV("%s BASSBOOST_PARAM_STRENGTH invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
++            }
++            // no need to set *pValueSize
+ 
+-            //ALOGV("\tBassBoost_getParameter() BASSBOOST_PARAM_STRENGTH Value is %d",
+-            //        *(int16_t *)pValue);
++            *(int16_t *)pValue = BassGetStrength(pContext);
++            ALOGVV("%s BASSBOOST_PARAM_STRENGTH %d", __func__, *(int16_t *)pValue);
+             break;
+ 
+         default:
+-            ALOGV("\tLVM_ERROR : BassBoost_getParameter() invalid param %d", param);
++            ALOGV("%s invalid param %d", __func__, params[0]);
+             status = -EINVAL;
+             break;
+     }
+ 
+-    //ALOGV("\tBassBoost_getParameter end");
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end BassBoost_getParameter */
+ 
+@@ -2081,27 +2103,42 @@ int BassBoost_getParameter(EffectContext     *pContext,
+ //
+ //----------------------------------------------------------------------------
+ 
+-int BassBoost_setParameter (EffectContext *pContext, void *pParam, void *pValue){
++int BassBoost_setParameter(EffectContext *pContext,
++                           uint32_t       paramSize,
++                           void          *pParam,
++                           uint32_t       valueSize,
++                           void          *pValue) {
+     int status = 0;
+-    int16_t strength;
+-    int32_t *pParamTemp = (int32_t *)pParam;
++    int32_t *params = (int32_t *)pParam;
+ 
+-    //ALOGV("\tBassBoost_setParameter start");
++    ALOGVV("%s start", __func__);
+ 
+-    switch (*pParamTemp){
+-        case BASSBOOST_PARAM_STRENGTH:
+-            strength = *(int16_t *)pValue;
+-            //ALOGV("\tBassBoost_setParameter() BASSBOOST_PARAM_STRENGTH value is %d", strength);
+-            //ALOGV("\tBassBoost_setParameter() Calling pBassBoost->BassSetStrength");
++    if (paramSize != sizeof(int32_t)) {  // legacy: check equality here.
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
++        case BASSBOOST_PARAM_STRENGTH: {
++            if (valueSize < sizeof(int16_t)) {
++                ALOGV("%s BASSBOOST_PARAM_STRENGTH invalid valueSize: %u", __func__, valueSize);
++                status = -EINVAL;
++                break;
++            }
++
++            const int16_t strength = *(int16_t *)pValue;
++            ALOGVV("%s BASSBOOST_PARAM_STRENGTH %d", __func__, strength);
++            ALOGVV("%s BASSBOOST_PARAM_STRENGTH Calling BassSetStrength", __func__);
+             BassSetStrength(pContext, (int32_t)strength);
+-            //ALOGV("\tBassBoost_setParameter() Called pBassBoost->BassSetStrength");
+-           break;
++            ALOGVV("%s BASSBOOST_PARAM_STRENGTH Called BassSetStrength", __func__);
++        } break;
++
+         default:
+-            ALOGV("\tLVM_ERROR : BassBoost_setParameter() invalid param %d", *pParamTemp);
++            ALOGV("%s invalid param %d", __func__, params[0]);
++            status = -EINVAL;
+             break;
+     }
+ 
+-    //ALOGV("\tBassBoost_setParameter end");
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end BassBoost_setParameter */
+ 
+@@ -2126,93 +2163,97 @@ int BassBoost_setParameter (EffectContext *pContext, void *pParam, void *pValue)
+ //
+ //----------------------------------------------------------------------------
+ 
+-int Virtualizer_getParameter(EffectContext        *pContext,
+-                             void                 *pParam,
+-                             uint32_t             *pValueSize,
+-                             void                 *pValue){
++int Virtualizer_getParameter(EffectContext *pContext,
++                             uint32_t       paramSize,
++                             void          *pParam,
++                             uint32_t      *pValueSize,
++                             void          *pValue) {
+     int status = 0;
+-    int32_t *pParamTemp = (int32_t *)pParam;
+-    int32_t param = *pParamTemp++;
+-    char *name;
++    int32_t *params = (int32_t *)pParam;
+ 
+-    //ALOGV("\tVirtualizer_getParameter start");
++    ALOGVV("%s start", __func__);
+ 
+-    switch (param){
++    if (paramSize < sizeof(int32_t)) {
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
+         case VIRTUALIZER_PARAM_STRENGTH_SUPPORTED:
+-            if (*pValueSize != sizeof(uint32_t)){
+-                ALOGV("\tLVM_ERROR : Virtualizer_getParameter() invalid pValueSize %d",*pValueSize);
+-                return -EINVAL;
+-            }
+-            *pValueSize = sizeof(uint32_t);
+-            break;
+-        case VIRTUALIZER_PARAM_STRENGTH:
+-            if (*pValueSize != sizeof(int16_t)){
+-                ALOGV("\tLVM_ERROR : Virtualizer_getParameter() invalid pValueSize2 %d",*pValueSize);
+-                return -EINVAL;
+-            }
+-            *pValueSize = sizeof(int16_t);
+-            break;
+-        case VIRTUALIZER_PARAM_VIRTUAL_SPEAKER_ANGLES:
+-            // return value size can only be interpreted as relative to input value,
+-            // deferring validity check to below
+-            break;
+-        case VIRTUALIZER_PARAM_VIRTUALIZATION_MODE:
+-            if (*pValueSize != sizeof(uint32_t)){
+-                ALOGV("\tLVM_ERROR : Virtualizer_getParameter() invalid pValueSize %d",*pValueSize);
+-                return -EINVAL;
++            if (*pValueSize != sizeof(uint32_t)) { // legacy: check equality here.
++                ALOGV("%s VIRTUALIZER_PARAM_STRENGTH_SUPPORTED invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
+             }
+-            *pValueSize = sizeof(uint32_t);
+-            break;
+-        default:
+-            ALOGV("\tLVM_ERROR : Virtualizer_getParameter() invalid param %d", param);
+-            return -EINVAL;
+-    }
++            // no need to set *pValueSize
+ 
+-    switch (param){
+-        case VIRTUALIZER_PARAM_STRENGTH_SUPPORTED:
+             *(uint32_t *)pValue = 1;
+-
+-            //ALOGV("\tVirtualizer_getParameter() VIRTUALIZER_PARAM_STRENGTH_SUPPORTED Value is %d",
+-            //        *(uint32_t *)pValue);
++            ALOGVV("%s VIRTUALIZER_PARAM_STRENGTH_SUPPORTED %d", __func__, *(uint32_t *)pValue);
+             break;
+ 
+         case VIRTUALIZER_PARAM_STRENGTH:
++            if (*pValueSize != sizeof(int16_t)) { // legacy: check equality here.
++                ALOGV("%s VIRTUALIZER_PARAM_STRENGTH invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
++            }
++            // no need to set *pValueSize
++
+             *(int16_t *)pValue = VirtualizerGetStrength(pContext);
+ 
+-            //ALOGV("\tVirtualizer_getParameter() VIRTUALIZER_PARAM_STRENGTH Value is %d",
+-            //        *(int16_t *)pValue);
++            ALOGVV("%s VIRTUALIZER_PARAM_STRENGTH %d", __func__, *(int16_t *)pValue);
+             break;
+ 
+         case VIRTUALIZER_PARAM_VIRTUAL_SPEAKER_ANGLES: {
+-            const audio_channel_mask_t channelMask = (audio_channel_mask_t) *pParamTemp++;
+-            const audio_devices_t deviceType = (audio_devices_t) *pParamTemp;
+-            uint32_t nbChannels = audio_channel_count_from_out_mask(channelMask);
+-            if (*pValueSize < 3 * nbChannels * sizeof(int32_t)){
+-                ALOGV("\tLVM_ERROR : Virtualizer_getParameter() invalid pValueSize %d",*pValueSize);
+-                return -EINVAL;
++            if (paramSize < 3 * sizeof(int32_t)) {
++                ALOGV("%s VIRTUALIZER_PARAM_SPEAKER_ANGLES invalid paramSize: %u",
++                        __func__, paramSize);
++                status = -EINVAL;
++                break;
++            }
++
++            const audio_channel_mask_t channelMask = (audio_channel_mask_t) params[1];
++            const audio_devices_t deviceType = (audio_devices_t) params[2];
++            const uint32_t nbChannels = audio_channel_count_from_out_mask(channelMask);
++            const uint32_t valueSizeRequired = 3 * nbChannels * sizeof(int32_t);
++            if (*pValueSize < valueSizeRequired) {
++                ALOGV("%s VIRTUALIZER_PARAM_SPEAKER_ANGLES invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
+             }
++            *pValueSize = valueSizeRequired;
++
+             // verify the configuration is supported
+             status = VirtualizerIsConfigurationSupported(channelMask, deviceType);
+             if (status == 0) {
+-                ALOGV("VIRTUALIZER_PARAM_VIRTUAL_SPEAKER_ANGLES supports mask=0x%x device=0x%x",
+-                        channelMask, deviceType);
++                ALOGV("%s VIRTUALIZER_PARAM_VIRTUAL_SPEAKER_ANGLES mask=0x%x device=0x%x",
++                        __func__, channelMask, deviceType);
+                 // configuration is supported, get the angles
+                 VirtualizerGetSpeakerAngles(channelMask, deviceType, (int32_t *)pValue);
+             }
+-            }
+-            break;
++        } break;
+ 
+         case VIRTUALIZER_PARAM_VIRTUALIZATION_MODE:
+-            *(uint32_t *)pValue  = (uint32_t) VirtualizerGetVirtualizationMode(pContext);
++            if (*pValueSize != sizeof(uint32_t)) { // legacy: check equality here.
++                ALOGV("%s VIRTUALIZER_PARAM_VIRTUALIZATION_MODE invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
++            }
++            // no need to set *pValueSize
++
++            *(uint32_t *)pValue = (uint32_t) VirtualizerGetVirtualizationMode(pContext);
+             break;
+ 
+         default:
+-            ALOGV("\tLVM_ERROR : Virtualizer_getParameter() invalid param %d", param);
++            ALOGV("%s invalid param %d", __func__, params[0]);
+             status = -EINVAL;
+             break;
+     }
+ 
+-    ALOGV("\tVirtualizer_getParameter end returning status=%d", status);
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end Virtualizer_getParameter */
+ 
+@@ -2231,37 +2272,57 @@ int Virtualizer_getParameter(EffectContext        *pContext,
+ //
+ //----------------------------------------------------------------------------
+ 
+-int Virtualizer_setParameter (EffectContext *pContext, void *pParam, void *pValue){
++int Virtualizer_setParameter(EffectContext *pContext,
++                             uint32_t       paramSize,
++                             void          *pParam,
++                             uint32_t       valueSize,
++                             void          *pValue) {
+     int status = 0;
+-    int16_t strength;
+-    int32_t *pParamTemp = (int32_t *)pParam;
+-    int32_t param = *pParamTemp++;
++    int32_t *params = (int32_t *)pParam;
+ 
+-    //ALOGV("\tVirtualizer_setParameter start");
++    ALOGVV("%s start", __func__);
+ 
+-    switch (param){
+-        case VIRTUALIZER_PARAM_STRENGTH:
+-            strength = *(int16_t *)pValue;
+-            //ALOGV("\tVirtualizer_setParameter() VIRTUALIZER_PARAM_STRENGTH value is %d", strength);
+-            //ALOGV("\tVirtualizer_setParameter() Calling pVirtualizer->setStrength");
++    if (paramSize != sizeof(int32_t)) { // legacy: check equality here.
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
++        case VIRTUALIZER_PARAM_STRENGTH: {
++            if (valueSize < sizeof(int16_t)) {
++                ALOGV("%s VIRTUALIZER_PARAM_STRENGTH invalid valueSize: %u", __func__, valueSize);
++                status = -EINVAL;
++                break;
++            }
++
++            const int16_t strength = *(int16_t *)pValue;
++            ALOGVV("%s VIRTUALIZER_PARAM_STRENGTH %d", __func__, strength);
++            ALOGVV("%s VIRTUALIZER_PARAM_STRENGTH Calling VirtualizerSetStrength", __func__);
+             VirtualizerSetStrength(pContext, (int32_t)strength);
+-            //ALOGV("\tVirtualizer_setParameter() Called pVirtualizer->setStrength");
+-           break;
++            ALOGVV("%s VIRTUALIZER_PARAM_STRENGTH Called VirtualizerSetStrength", __func__);
++        } break;
+ 
+         case VIRTUALIZER_PARAM_FORCE_VIRTUALIZATION_MODE: {
+-            const audio_devices_t deviceType = *(audio_devices_t *) pValue;
+-            status = VirtualizerForceVirtualizationMode(pContext, deviceType);
+-            //ALOGV("VIRTUALIZER_PARAM_FORCE_VIRTUALIZATION_MODE device=0x%x result=%d",
+-            //        deviceType, status);
++            if (valueSize < sizeof(int32_t)) {
++                ALOGV("%s VIRTUALIZER_PARAM_FORCE_VIRTUALIZATION_MODE invalid valueSize: %u",
++                        __func__, valueSize);
++                android_errorWriteLog(0x534e4554, "64478003");
++                status = -EINVAL;
++                break;
+             }
+-            break;
++
++            const audio_devices_t deviceType = (audio_devices_t)*(int32_t *)pValue;
++            status = VirtualizerForceVirtualizationMode(pContext, deviceType);
++            ALOGVV("%s VIRTUALIZER_PARAM_FORCE_VIRTUALIZATION_MODE device=%#x result=%d",
++                    __func__, deviceType, status);
++        } break;
+ 
+         default:
+-            ALOGV("\tLVM_ERROR : Virtualizer_setParameter() invalid param %d", param);
++            ALOGV("%s invalid param %d", __func__, params[0]);
++            status = -EINVAL;
+             break;
+     }
+ 
+-    //ALOGV("\tVirtualizer_setParameter end");
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end Virtualizer_setParameter */
+ 
+@@ -2285,168 +2346,215 @@ int Virtualizer_setParameter (EffectContext *pContext, void *pParam, void *pValu
+ // Side Effects:
+ //
+ //----------------------------------------------------------------------------
+-int Equalizer_getParameter(EffectContext     *pContext,
+-                           void              *pParam,
+-                           uint32_t          *pValueSize,
+-                           void              *pValue){
++int Equalizer_getParameter(EffectContext *pContext,
++                           uint32_t       paramSize,
++                           void          *pParam,
++                           uint32_t      *pValueSize,
++                           void          *pValue) {
+     int status = 0;
+-    int bMute = 0;
+-    int32_t *pParamTemp = (int32_t *)pParam;
+-    int32_t param = *pParamTemp++;
+-    int32_t param2;
+-    char *name;
++    int32_t *params = (int32_t *)pParam;
+ 
+-    //ALOGV("\tEqualizer_getParameter start");
++    ALOGVV("%s start", __func__);
+ 
+-    switch (param) {
++    if (paramSize < sizeof(int32_t)) {
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
+     case EQ_PARAM_NUM_BANDS:
+-    case EQ_PARAM_CUR_PRESET:
+-    case EQ_PARAM_GET_NUM_OF_PRESETS:
+-    case EQ_PARAM_BAND_LEVEL:
+-    case EQ_PARAM_GET_BAND:
+-        if (*pValueSize < sizeof(int16_t)) {
+-            ALOGV("\tLVM_ERROR : Equalizer_getParameter() invalid pValueSize 1  %d", *pValueSize);
+-            return -EINVAL;
++        if (*pValueSize < sizeof(uint16_t)) {
++            ALOGV("%s EQ_PARAM_NUM_BANDS invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
+         }
+-        *pValueSize = sizeof(int16_t);
+-        break;
++        *pValueSize = sizeof(uint16_t);
+ 
+-    case EQ_PARAM_LEVEL_RANGE:
+-        if (*pValueSize < 2 * sizeof(int16_t)) {
+-            ALOGV("\tLVM_ERROR : Equalizer_getParameter() invalid pValueSize 2  %d", *pValueSize);
+-            return -EINVAL;
+-        }
+-        *pValueSize = 2 * sizeof(int16_t);
++        *(uint16_t *)pValue = (uint16_t)FIVEBAND_NUMBANDS;
++        ALOGVV("%s EQ_PARAM_NUM_BANDS %u", __func__, *(uint16_t *)pValue);
+         break;
+-    case EQ_PARAM_BAND_FREQ_RANGE:
+-        if (*pValueSize < 2 * sizeof(int32_t)) {
+-            ALOGV("\tLVM_ERROR : Equalizer_getParameter() invalid pValueSize 3  %d", *pValueSize);
+-            return -EINVAL;
++
++    case EQ_PARAM_CUR_PRESET:
++        if (*pValueSize < sizeof(uint16_t)) {
++            ALOGV("%s EQ_PARAM_CUR_PRESET invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
+         }
+-        *pValueSize = 2 * sizeof(int32_t);
++        *pValueSize = sizeof(uint16_t);
++
++        *(uint16_t *)pValue = (uint16_t)EqualizerGetPreset(pContext);
++        ALOGVV("%s EQ_PARAM_CUR_PRESET %u", __func__, *(uint16_t *)pValue);
+         break;
+ 
+-    case EQ_PARAM_CENTER_FREQ:
+-        if (*pValueSize < sizeof(int32_t)) {
+-            ALOGV("\tLVM_ERROR : Equalizer_getParameter() invalid pValueSize 5  %d", *pValueSize);
+-            return -EINVAL;
++    case EQ_PARAM_GET_NUM_OF_PRESETS:
++        if (*pValueSize < sizeof(uint16_t)) {
++            ALOGV("%s EQ_PARAM_GET_NUM_OF_PRESETS invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
+         }
+-        *pValueSize = sizeof(int32_t);
+-        break;
++        *pValueSize = sizeof(uint16_t);
+ 
+-    case EQ_PARAM_GET_PRESET_NAME:
++        *(uint16_t *)pValue = (uint16_t)EqualizerGetNumPresets();
++        ALOGVV("%s EQ_PARAM_GET_NUM_OF_PRESETS %u", __func__, *(uint16_t *)pValue);
+         break;
+ 
+-    case EQ_PARAM_PROPERTIES:
+-        if (*pValueSize < (2 + FIVEBAND_NUMBANDS) * sizeof(uint16_t)) {
+-            ALOGV("\tLVM_ERROR : Equalizer_getParameter() invalid pValueSize 1  %d", *pValueSize);
+-            return -EINVAL;
++    case EQ_PARAM_GET_BAND: {
++        if (paramSize < 2 * sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_GET_BAND invalid paramSize: %u", __func__, paramSize);
++            status = -EINVAL;
++            break;
+         }
+-        *pValueSize = (2 + FIVEBAND_NUMBANDS) * sizeof(uint16_t);
+-        break;
++        if (*pValueSize < sizeof(uint16_t)) {
++            ALOGV("%s EQ_PARAM_GET_BAND invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
++        }
++        *pValueSize = sizeof(uint16_t);
+ 
+-    default:
+-        ALOGV("\tLVM_ERROR : Equalizer_getParameter unknown param %d", param);
+-        return -EINVAL;
+-    }
++        const int32_t frequency = params[1];
++        *(uint16_t *)pValue = (uint16_t)EqualizerGetBand(pContext, frequency);
++        ALOGVV("%s EQ_PARAM_GET_BAND frequency %d, band %u",
++                __func__, frequency, *(uint16_t *)pValue);
++    } break;
+ 
+-    switch (param) {
+-    case EQ_PARAM_NUM_BANDS:
+-        *(uint16_t *)pValue = (uint16_t)FIVEBAND_NUMBANDS;
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_NUM_BANDS %d", *(int16_t *)pValue);
+-        break;
++    case EQ_PARAM_BAND_LEVEL: {
++        if (paramSize < 2 * sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_BAND_LEVEL invalid paramSize %u", __func__, paramSize);
++            status = -EINVAL;
++            break;
++        }
++        if (*pValueSize < sizeof(int16_t)) {
++            ALOGV("%s EQ_PARAM_BAND_LEVEL invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
++        }
++        *pValueSize = sizeof(int16_t);
++
++        const int32_t band = params[1];
++        if (band < 0 || band >= FIVEBAND_NUMBANDS) {
++            if (band < 0) {
++                android_errorWriteLog(0x534e4554, "32438598");
++                ALOGW("%s EQ_PARAM_BAND_LEVEL invalid band %d", __func__, band);
++            }
++            status = -EINVAL;
++            break;
++        }
++        *(int16_t *)pValue = (int16_t)EqualizerGetBandLevel(pContext, band);
++        ALOGVV("%s EQ_PARAM_BAND_LEVEL band %d, level %d",
++                __func__, band, *(int16_t *)pValue);
++    } break;
+ 
+     case EQ_PARAM_LEVEL_RANGE:
++        if (*pValueSize < 2 * sizeof(int16_t)) {
++            ALOGV("%s EQ_PARAM_LEVEL_RANGE invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
++        }
++        *pValueSize = 2 * sizeof(int16_t);
++
+         *(int16_t *)pValue = -1500;
+         *((int16_t *)pValue + 1) = 1500;
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_LEVEL_RANGE min %d, max %d",
+-        //      *(int16_t *)pValue, *((int16_t *)pValue + 1));
++        ALOGVV("%s EQ_PARAM_LEVEL_RANGE min %d, max %d",
++                __func__, *(int16_t *)pValue, *((int16_t *)pValue + 1));
+         break;
+ 
+-    case EQ_PARAM_BAND_LEVEL:
+-        param2 = *pParamTemp;
+-        if (param2 < 0 || param2 >= FIVEBAND_NUMBANDS) {
++    case EQ_PARAM_BAND_FREQ_RANGE: {
++        if (paramSize < 2 * sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_BAND_FREQ_RANGE invalid paramSize: %u", __func__, paramSize);
+             status = -EINVAL;
+-            if (param2 < 0) {
+-                android_errorWriteLog(0x534e4554, "32438598");
+-                ALOGW("\tERROR Equalizer_getParameter() EQ_PARAM_BAND_LEVEL band %d", param2);
+-            }
+             break;
+         }
+-        *(int16_t *)pValue = (int16_t)EqualizerGetBandLevel(pContext, param2);
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_BAND_LEVEL band %d, level %d",
+-        //      param2, *(int32_t *)pValue);
+-        break;
+-
+-    case EQ_PARAM_CENTER_FREQ:
+-        param2 = *pParamTemp;
+-        if (param2 < 0 || param2 >= FIVEBAND_NUMBANDS) {
++        if (*pValueSize < 2 * sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_BAND_FREQ_RANGE invalid *pValueSize %u", __func__, *pValueSize);
+             status = -EINVAL;
+-            if (param2 < 0) {
+-                android_errorWriteLog(0x534e4554, "32436341");
+-                ALOGW("\tERROR Equalizer_getParameter() EQ_PARAM_CENTER_FREQ band %d", param2);
+-            }
+             break;
+         }
+-        *(int32_t *)pValue = EqualizerGetCentreFrequency(pContext, param2);
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_CENTER_FREQ band %d, frequency %d",
+-        //      param2, *(int32_t *)pValue);
+-        break;
++        *pValueSize = 2 * sizeof(int32_t);
+ 
+-    case EQ_PARAM_BAND_FREQ_RANGE:
+-        param2 = *pParamTemp;
+-        if (param2 < 0 || param2 >= FIVEBAND_NUMBANDS) {
+-            status = -EINVAL;
+-            if (param2 < 0) {
++        const int32_t band = params[1];
++        if (band < 0 || band >= FIVEBAND_NUMBANDS) {
++            if (band < 0) {
+                 android_errorWriteLog(0x534e4554, "32247948");
+-                ALOGW("\tERROR Equalizer_getParameter() EQ_PARAM_BAND_FREQ_RANGE band %d", param2);
++                ALOGW("%s EQ_PARAM_BAND_FREQ_RANGE invalid band %d",
++                        __func__, band);
+             }
++            status = -EINVAL;
+             break;
+         }
+-        EqualizerGetBandFreqRange(pContext, param2, (uint32_t *)pValue, ((uint32_t *)pValue + 1));
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_BAND_FREQ_RANGE band %d, min %d, max %d",
+-        //      param2, *(int32_t *)pValue, *((int32_t *)pValue + 1));
+-        break;
++        EqualizerGetBandFreqRange(pContext, band, (uint32_t *)pValue, ((uint32_t *)pValue + 1));
++        ALOGVV("%s EQ_PARAM_BAND_FREQ_RANGE band %d, min %d, max %d",
++                __func__, band, *(int32_t *)pValue, *((int32_t *)pValue + 1));
+ 
+-    case EQ_PARAM_GET_BAND:
+-        param2 = *pParamTemp;
+-        *(uint16_t *)pValue = (uint16_t)EqualizerGetBand(pContext, param2);
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_GET_BAND frequency %d, band %d",
+-        //      param2, *(uint16_t *)pValue);
+-        break;
++    } break;
+ 
+-    case EQ_PARAM_CUR_PRESET:
+-        *(uint16_t *)pValue = (uint16_t)EqualizerGetPreset(pContext);
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_CUR_PRESET %d", *(int32_t *)pValue);
+-        break;
++    case EQ_PARAM_CENTER_FREQ: {
++        if (paramSize < 2 * sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_CENTER_FREQ invalid paramSize: %u", __func__, paramSize);
++            status = -EINVAL;
++            break;
++        }
++        if (*pValueSize < sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_CENTER_FREQ invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
++        }
++        *pValueSize = sizeof(int32_t);
+ 
+-    case EQ_PARAM_GET_NUM_OF_PRESETS:
+-        *(uint16_t *)pValue = (uint16_t)EqualizerGetNumPresets();
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_GET_NUM_OF_PRESETS %d", *(int16_t *)pValue);
+-        break;
++        const int32_t band = params[1];
++        if (band < 0 || band >= FIVEBAND_NUMBANDS) {
++            status = -EINVAL;
++            if (band < 0) {
++                android_errorWriteLog(0x534e4554, "32436341");
++                ALOGW("%s EQ_PARAM_CENTER_FREQ invalid band %d", __func__, band);
++            }
++            break;
++        }
++        *(int32_t *)pValue = EqualizerGetCentreFrequency(pContext, band);
++        ALOGVV("%s EQ_PARAM_CENTER_FREQ band %d, frequency %d",
++                __func__, band, *(int32_t *)pValue);
++    } break;
+ 
+-    case EQ_PARAM_GET_PRESET_NAME:
+-        param2 = *pParamTemp;
+-        if ((param2 < 0 && param2 != PRESET_CUSTOM) ||  param2 >= EqualizerGetNumPresets()) {
++    case EQ_PARAM_GET_PRESET_NAME: {
++        if (paramSize < 2 * sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_PRESET_NAME invalid paramSize: %u", __func__, paramSize);
++            status = -EINVAL;
++            break;
++        }
++        if (*pValueSize < 1) {
++            android_errorWriteLog(0x534e4554, "37536407");
+             status = -EINVAL;
+-            if (param2 < 0) {
++            break;
++        }
++
++        const int32_t preset = params[1];
++        if ((preset < 0 && preset != PRESET_CUSTOM) ||  preset >= EqualizerGetNumPresets()) {
++            if (preset < 0) {
+                 android_errorWriteLog(0x534e4554, "32448258");
+-                ALOGE("\tERROR Equalizer_getParameter() EQ_PARAM_GET_PRESET_NAME preset %d",
+-                        param2);
++                ALOGE("%s EQ_PARAM_GET_PRESET_NAME preset %d", __func__, preset);
+             }
++            status = -EINVAL;
+             break;
+         }
+-        name = (char *)pValue;
+-        strncpy(name, EqualizerGetPresetName(param2), *pValueSize - 1);
++
++        char * const name = (char *)pValue;
++        strncpy(name, EqualizerGetPresetName(preset), *pValueSize - 1);
+         name[*pValueSize - 1] = 0;
+         *pValueSize = strlen(name) + 1;
+-        //ALOGV("\tEqualizer_getParameter() EQ_PARAM_GET_PRESET_NAME preset %d, name %s len %d",
+-        //      param2, gEqualizerPresets[param2].name, *pValueSize);
+-        break;
++        ALOGVV("%s EQ_PARAM_GET_PRESET_NAME preset %d, name %s len %d",
++                __func__, preset, gEqualizerPresets[preset].name, *pValueSize);
++
++    } break;
+ 
+     case EQ_PARAM_PROPERTIES: {
++        const uint32_t requiredValueSize = (2 + FIVEBAND_NUMBANDS) * sizeof(uint16_t);
++        if (*pValueSize < requiredValueSize) {
++            ALOGV("%s EQ_PARAM_PROPERTIES invalid *pValueSize %u", __func__, *pValueSize);
++            status = -EINVAL;
++            break;
++        }
++        *pValueSize = requiredValueSize;
++
+         int16_t *p = (int16_t *)pValue;
+-        ALOGV("\tEqualizer_getParameter() EQ_PARAM_PROPERTIES");
++        ALOGV("%s EQ_PARAM_PROPERTIES", __func__);
+         p[0] = (int16_t)EqualizerGetPreset(pContext);
+         p[1] = (int16_t)FIVEBAND_NUMBANDS;
+         for (int i = 0; i < FIVEBAND_NUMBANDS; i++) {
+@@ -2455,12 +2563,12 @@ int Equalizer_getParameter(EffectContext     *pContext,
+     } break;
+ 
+     default:
+-        ALOGV("\tLVM_ERROR : Equalizer_getParameter() invalid param %d", param);
++        ALOGV("%s invalid param %d", __func__, params[0]);
+         status = -EINVAL;
+         break;
+     }
+ 
+-    //GV("\tEqualizer_getParameter end\n");
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end Equalizer_getParameter */
+ 
+@@ -2473,57 +2581,96 @@ int Equalizer_getParameter(EffectContext     *pContext,
+ // Inputs:
+ //  pEqualizer    - handle to instance data
+ //  pParam        - pointer to parameter
++//  valueSize     - value size
+ //  pValue        - pointer to value
++
+ //
+ // Outputs:
+ //
+ //----------------------------------------------------------------------------
+-int Equalizer_setParameter (EffectContext *pContext, void *pParam, void *pValue){
++int Equalizer_setParameter(EffectContext *pContext,
++                           uint32_t       paramSize,
++                           void          *pParam,
++                           uint32_t       valueSize,
++                           void          *pValue) {
+     int status = 0;
+-    int32_t preset;
+-    int32_t band;
+-    int32_t level;
+-    int32_t *pParamTemp = (int32_t *)pParam;
+-    int32_t param = *pParamTemp++;
++    int32_t *params = (int32_t *)pParam;
+ 
++    ALOGVV("%s start", __func__);
+ 
+-    //ALOGV("\tEqualizer_setParameter start");
+-    switch (param) {
+-    case EQ_PARAM_CUR_PRESET:
+-        preset = (int32_t)(*(uint16_t *)pValue);
++    if (paramSize < sizeof(int32_t)) {
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
++    case EQ_PARAM_CUR_PRESET: {
++        if (valueSize < sizeof(int16_t)) {
++            ALOGV("%s EQ_PARAM_CUR_PRESET invalid valueSize %u", __func__, valueSize);
++            status = -EINVAL;
++            break;
++        }
++        const int32_t preset = (int32_t)*(uint16_t *)pValue;
+ 
+-        //ALOGV("\tEqualizer_setParameter() EQ_PARAM_CUR_PRESET %d", preset);
+-        if ((preset >= EqualizerGetNumPresets())||(preset < 0)) {
++        ALOGVV("%s EQ_PARAM_CUR_PRESET %d", __func__, preset);
++        if (preset >= EqualizerGetNumPresets() || preset < 0) {
++            ALOGV("%s EQ_PARAM_CUR_PRESET invalid preset %d", __func__, preset);
+             status = -EINVAL;
+             break;
+         }
+         EqualizerSetPreset(pContext, preset);
+-        break;
+-    case EQ_PARAM_BAND_LEVEL:
+-        band =  *pParamTemp;
+-        level = (int32_t)(*(int16_t *)pValue);
+-        //ALOGV("\tEqualizer_setParameter() EQ_PARAM_BAND_LEVEL band %d, level %d", band, level);
+-        if (band < 0 || band >= FIVEBAND_NUMBANDS) {
++    } break;
++
++    case EQ_PARAM_BAND_LEVEL: {
++        if (paramSize < 2 * sizeof(int32_t)) {
++            ALOGV("%s EQ_PARAM_BAND_LEVEL invalid paramSize: %u", __func__, paramSize);
++            status = -EINVAL;
++            break;
++        }
++        if (valueSize < sizeof(int16_t)) {
++            ALOGV("%s EQ_PARAM_BAND_LEVEL invalid valueSize %u", __func__, valueSize);
+             status = -EINVAL;
++            break;
++        }
++        const int32_t band =  params[1];
++        const int32_t level = (int32_t)*(int16_t *)pValue;
++        ALOGVV("%s EQ_PARAM_BAND_LEVEL band %d, level %d", __func__, band, level);
++        if (band < 0 || band >= FIVEBAND_NUMBANDS) {
+             if (band < 0) {
+                 android_errorWriteLog(0x534e4554, "32095626");
+-                ALOGE("\tERROR Equalizer_setParameter() EQ_PARAM_BAND_LEVEL band %d", band);
++                ALOGE("%s EQ_PARAM_BAND_LEVEL invalid band %d", __func__, band);
+             }
++            status = -EINVAL;
+             break;
+         }
+         EqualizerSetBandLevel(pContext, band, level);
+-        break;
++    } break;
++
+     case EQ_PARAM_PROPERTIES: {
+-        //ALOGV("\tEqualizer_setParameter() EQ_PARAM_PROPERTIES");
++        ALOGVV("%s EQ_PARAM_PROPERTIES", __func__);
++        if (valueSize < sizeof(int16_t)) {
++            ALOGV("%s EQ_PARAM_PROPERTIES invalid valueSize %u", __func__, valueSize);
++            status = -EINVAL;
++            break;
++        }
+         int16_t *p = (int16_t *)pValue;
+         if ((int)p[0] >= EqualizerGetNumPresets()) {
++            ALOGV("%s EQ_PARAM_PROPERTIES invalid preset %d", __func__, (int)p[0]);
+             status = -EINVAL;
+             break;
+         }
+         if (p[0] >= 0) {
+             EqualizerSetPreset(pContext, (int)p[0]);
+         } else {
++            const uint32_t valueSizeRequired = (2 + FIVEBAND_NUMBANDS) * sizeof(int16_t);
++            if (valueSize < valueSizeRequired) {
++              android_errorWriteLog(0x534e4554, "37563371");
++              ALOGE("%s EQ_PARAM_PROPERTIES invalid valueSize %u < %u",
++                      __func__, valueSize, valueSizeRequired);
++              status = -EINVAL;
++              break;
++            }
+             if ((int)p[1] != FIVEBAND_NUMBANDS) {
++                ALOGV("%s EQ_PARAM_PROPERTIES invalid bands %d", __func__, (int)p[1]);
+                 status = -EINVAL;
+                 break;
+             }
+@@ -2532,13 +2679,14 @@ int Equalizer_setParameter (EffectContext *pContext, void *pParam, void *pValue)
+             }
+         }
+     } break;
++
+     default:
+-        ALOGV("\tLVM_ERROR : Equalizer_setParameter() invalid param %d", param);
++        ALOGV("%s invalid param %d", __func__, params[0]);
+         status = -EINVAL;
+         break;
+     }
+ 
+-    //ALOGV("\tEqualizer_setParameter end");
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end Equalizer_setParameter */
+ 
+@@ -2563,81 +2711,92 @@ int Equalizer_setParameter (EffectContext *pContext, void *pParam, void *pValue)
+ //
+ //----------------------------------------------------------------------------
+ 
+-int Volume_getParameter(EffectContext     *pContext,
+-                        void              *pParam,
+-                        uint32_t          *pValueSize,
+-                        void              *pValue){
++int Volume_getParameter(EffectContext *pContext,
++                        uint32_t       paramSize,
++                        void          *pParam,
++                        uint32_t      *pValueSize,
++                        void          *pValue) {
+     int status = 0;
+-    int bMute = 0;
+-    int32_t *pParamTemp = (int32_t *)pParam;
+-    int32_t param = *pParamTemp++;;
+-    char *name;
++    int32_t *params = (int32_t *)pParam;
+ 
+-    //ALOGV("\tVolume_getParameter start");
++    ALOGVV("%s start", __func__);
+ 
+-    switch (param){
++    if (paramSize < sizeof(int32_t)) {
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
+         case VOLUME_PARAM_LEVEL:
+-        case VOLUME_PARAM_MAXLEVEL:
+-        case VOLUME_PARAM_STEREOPOSITION:
+-            if (*pValueSize != sizeof(int16_t)){
+-                ALOGV("\tLVM_ERROR : Volume_getParameter() invalid pValueSize 1  %d", *pValueSize);
+-                return -EINVAL;
+-            }
+-            *pValueSize = sizeof(int16_t);
+-            break;
+-
+-        case VOLUME_PARAM_MUTE:
+-        case VOLUME_PARAM_ENABLESTEREOPOSITION:
+-            if (*pValueSize < sizeof(int32_t)){
+-                ALOGV("\tLVM_ERROR : Volume_getParameter() invalid pValueSize 2  %d", *pValueSize);
+-                return -EINVAL;
++            if (*pValueSize != sizeof(int16_t)) { // legacy: check equality here.
++                ALOGV("%s VOLUME_PARAM_LEVEL invalid *pValueSize %u", __func__, *pValueSize);
++                status = -EINVAL;
++                break;
+             }
+-            *pValueSize = sizeof(int32_t);
+-            break;
+-
+-        default:
+-            ALOGV("\tLVM_ERROR : Volume_getParameter unknown param %d", param);
+-            return -EINVAL;
+-    }
++            // no need to set *pValueSize
+ 
+-    switch (param){
+-        case VOLUME_PARAM_LEVEL:
+             status = VolumeGetVolumeLevel(pContext, (int16_t *)(pValue));
+-            //ALOGV("\tVolume_getParameter() VOLUME_PARAM_LEVEL Value is %d",
+-            //        *(int16_t *)pValue);
++            ALOGVV("%s VOLUME_PARAM_LEVEL %d", __func__, *(int16_t *)pValue);
+             break;
+ 
+         case VOLUME_PARAM_MAXLEVEL:
++            if (*pValueSize != sizeof(int16_t)) { // legacy: check equality here.
++                ALOGV("%s VOLUME_PARAM_MAXLEVEL invalid *pValueSize %u", __func__, *pValueSize);
++                status = -EINVAL;
++                break;
++            }
++            // no need to set *pValueSize
++
++            // in millibel
+             *(int16_t *)pValue = 0;
+-            //ALOGV("\tVolume_getParameter() VOLUME_PARAM_MAXLEVEL Value is %d",
+-            //        *(int16_t *)pValue);
++            ALOGVV("%s VOLUME_PARAM_MAXLEVEL %d", __func__, *(int16_t *)pValue);
+             break;
+ 
+         case VOLUME_PARAM_STEREOPOSITION:
++            if (*pValueSize != sizeof(int16_t)) { // legacy: check equality here.
++                ALOGV("%s VOLUME_PARAM_STEREOPOSITION invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
++            }
++            // no need to set *pValueSize
++
+             VolumeGetStereoPosition(pContext, (int16_t *)pValue);
+-            //ALOGV("\tVolume_getParameter() VOLUME_PARAM_STEREOPOSITION Value is %d",
+-            //        *(int16_t *)pValue);
++            ALOGVV("%s VOLUME_PARAM_STEREOPOSITION %d", __func__, *(int16_t *)pValue);
+             break;
+ 
+         case VOLUME_PARAM_MUTE:
++            if (*pValueSize < sizeof(uint32_t)) {
++                ALOGV("%s VOLUME_PARAM_MUTE invalid *pValueSize %u", __func__, *pValueSize);
++                status = -EINVAL;
++                break;
++            }
++            *pValueSize = sizeof(uint32_t);
++
+             status = VolumeGetMute(pContext, (uint32_t *)pValue);
+-            ALOGV("\tVolume_getParameter() VOLUME_PARAM_MUTE Value is %d",
+-                    *(uint32_t *)pValue);
++            ALOGV("%s VOLUME_PARAM_MUTE %u", __func__, *(uint32_t *)pValue);
+             break;
+ 
+         case VOLUME_PARAM_ENABLESTEREOPOSITION:
++            if (*pValueSize < sizeof(int32_t)) {
++                ALOGV("%s VOLUME_PARAM_ENABLESTEREOPOSITION invalid *pValueSize %u",
++                        __func__, *pValueSize);
++                status = -EINVAL;
++                break;
++            }
++            *pValueSize = sizeof(int32_t);
++
+             *(int32_t *)pValue = pContext->pBundledContext->bStereoPositionEnabled;
+-            //ALOGV("\tVolume_getParameter() VOLUME_PARAM_ENABLESTEREOPOSITION Value is %d",
+-            //        *(uint32_t *)pValue);
++            ALOGVV("%s VOLUME_PARAM_ENABLESTEREOPOSITION %d", __func__, *(int32_t *)pValue);
++
+             break;
+ 
+         default:
+-            ALOGV("\tLVM_ERROR : Volume_getParameter() invalid param %d", param);
++            ALOGV("%s invalid param %d", __func__, params[0]);
+             status = -EINVAL;
+             break;
+     }
+ 
+-    //ALOGV("\tVolume_getParameter end");
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end Volume_getParameter */
+ 
+@@ -2657,55 +2816,87 @@ int Volume_getParameter(EffectContext     *pContext,
+ //
+ //----------------------------------------------------------------------------
+ 
+-int Volume_setParameter (EffectContext *pContext, void *pParam, void *pValue){
+-    int      status = 0;
+-    int16_t  level;
+-    int16_t  position;
+-    uint32_t mute;
+-    uint32_t positionEnabled;
+-    int32_t *pParamTemp = (int32_t *)pParam;
+-    int32_t param = *pParamTemp++;
++int Volume_setParameter(EffectContext *pContext,
++                        uint32_t       paramSize,
++                        void          *pParam,
++                        uint32_t       valueSize,
++                        void          *pValue) {
++    int status = 0;
++    int32_t *params = (int32_t *)pParam;
+ 
+-    //ALOGV("\tVolume_setParameter start");
++    ALOGVV("%s start", __func__);
+ 
+-    switch (param){
+-        case VOLUME_PARAM_LEVEL:
+-            level = *(int16_t *)pValue;
+-            //ALOGV("\tVolume_setParameter() VOLUME_PARAM_LEVEL value is %d", level);
+-            //ALOGV("\tVolume_setParameter() Calling pVolume->setVolumeLevel");
+-            status = VolumeSetVolumeLevel(pContext, (int16_t)level);
+-            //ALOGV("\tVolume_setParameter() Called pVolume->setVolumeLevel");
+-            break;
++    if (paramSize < sizeof(int32_t)) {
++        ALOGV("%s invalid paramSize: %u", __func__, paramSize);
++        return -EINVAL;
++    }
++    switch (params[0]) {
++        case VOLUME_PARAM_LEVEL: {
++            if (valueSize < sizeof(int16_t)) {
++                ALOGV("%s VOLUME_PARAM_LEVEL invalid valueSize %u", __func__, valueSize);
++                status = -EINVAL;
++                break;
++            }
+ 
+-        case VOLUME_PARAM_MUTE:
+-            mute = *(uint32_t *)pValue;
+-            //ALOGV("\tVolume_setParameter() Calling pVolume->setMute, mute is %d", mute);
+-            //ALOGV("\tVolume_setParameter() Calling pVolume->setMute");
++            const int16_t level = *(int16_t *)pValue;
++            ALOGVV("%s VOLUME_PARAM_LEVEL %d", __func__, level);
++            ALOGVV("%s VOLUME_PARAM_LEVEL Calling VolumeSetVolumeLevel", __func__);
++            status = VolumeSetVolumeLevel(pContext, level);
++            ALOGVV("%s VOLUME_PARAM_LEVEL Called VolumeSetVolumeLevel", __func__);
++        } break;
++
++        case VOLUME_PARAM_MUTE: {
++            if (valueSize < sizeof(uint32_t)) {
++                ALOGV("%s VOLUME_PARAM_MUTE invalid valueSize %u", __func__, valueSize);
++                android_errorWriteLog(0x534e4554, "64477217");
++                status = -EINVAL;
++                break;
++            }
++
++            const uint32_t mute = *(uint32_t *)pValue;
++            ALOGVV("%s VOLUME_PARAM_MUTE %d", __func__, mute);
++            ALOGVV("%s VOLUME_PARAM_MUTE Calling VolumeSetMute", __func__);
+             status = VolumeSetMute(pContext, mute);
+-            //ALOGV("\tVolume_setParameter() Called pVolume->setMute");
+-            break;
++            ALOGVV("%s VOLUME_PARAM_MUTE Called VolumeSetMute", __func__);
++        } break;
+ 
+-        case VOLUME_PARAM_ENABLESTEREOPOSITION:
+-            positionEnabled = *(uint32_t *)pValue;
+-            status = VolumeEnableStereoPosition(pContext, positionEnabled);
+-            status = VolumeSetStereoPosition(pContext, pContext->pBundledContext->positionSaved);
+-            //ALOGV("\tVolume_setParameter() VOLUME_PARAM_ENABLESTEREOPOSITION called");
+-            break;
++        case VOLUME_PARAM_ENABLESTEREOPOSITION: {
++            if (valueSize < sizeof(uint32_t)) {
++                ALOGV("%s VOLUME_PARAM_ENABLESTEREOPOSITION invalid valueSize %u",
++                        __func__, valueSize);
++                status = -EINVAL;
++                break;
++            }
+ 
+-        case VOLUME_PARAM_STEREOPOSITION:
+-            position = *(int16_t *)pValue;
+-            //ALOGV("\tVolume_setParameter() VOLUME_PARAM_STEREOPOSITION value is %d", position);
+-            //ALOGV("\tVolume_setParameter() Calling pVolume->VolumeSetStereoPosition");
+-            status = VolumeSetStereoPosition(pContext, (int16_t)position);
+-            //ALOGV("\tVolume_setParameter() Called pVolume->VolumeSetStereoPosition");
+-            break;
++            const uint32_t positionEnabled = *(uint32_t *)pValue;
++            status = VolumeEnableStereoPosition(pContext, positionEnabled)
++                    ?: VolumeSetStereoPosition(pContext, pContext->pBundledContext->positionSaved);
++            ALOGVV("%s VOLUME_PARAM_ENABLESTEREOPOSITION called", __func__);
++        } break;
++
++        case VOLUME_PARAM_STEREOPOSITION: {
++            if (valueSize < sizeof(int16_t)) {
++                ALOGV("%s VOLUME_PARAM_STEREOPOSITION invalid valueSize %u", __func__, valueSize);
++                status = -EINVAL;
++                break;
++            }
++
++            const int16_t position = *(int16_t *)pValue;
++            ALOGVV("%s VOLUME_PARAM_STEREOPOSITION %d", __func__, position);
++            ALOGVV("%s VOLUME_PARAM_STEREOPOSITION Calling VolumeSetStereoPosition",
++                    __func__);
++            status = VolumeSetStereoPosition(pContext, position);
++            ALOGVV("%s VOLUME_PARAM_STEREOPOSITION Called VolumeSetStereoPosition",
++                    __func__);
++        } break;
+ 
+         default:
+-            ALOGV("\tLVM_ERROR : Volume_setParameter() invalid param %d", param);
++            ALOGV("%s invalid param %d", __func__, params[0]);
++            status = -EINVAL;
+             break;
+     }
+ 
+-    //ALOGV("\tVolume_setParameter end");
++    ALOGVV("%s end param: %d, status: %d", __func__, params[0], status);
+     return status;
+ } /* end Volume_setParameter */
+ 
+@@ -3026,6 +3217,13 @@ int Effect_process(effect_handle_t     self,
+     return status;
+ }   /* end Effect_process */
+ 
++// The value offset of an effect parameter is computed by rounding up
++// the parameter size to the next 32 bit alignment.
++static inline uint32_t computeParamVOffset(const effect_param_t *p) {
++    return ((p->psize + sizeof(int32_t) - 1) / sizeof(int32_t)) *
++            sizeof(int32_t);
++}
++
+ /* Effect Control Interface Implementation: Command */
+ int Effect_command(effect_handle_t  self,
+                               uint32_t            cmdCode,
+@@ -3137,8 +3335,7 @@ int Effect_command(effect_handle_t  self,
+                 ALOGV("\tLVM_ERROR : EFFECT_CMD_GET_PARAM: psize too big");
+                 return -EINVAL;
+             }
+-            uint32_t paddedParamSize = ((p->psize + sizeof(int32_t) - 1) / sizeof(int32_t)) *
+-                    sizeof(int32_t);
++            const uint32_t paddedParamSize = computeParamVOffset(p);
+             if ((EFFECT_PARAM_SIZE_MAX - sizeof(effect_param_t) < paddedParamSize) ||
+                 (EFFECT_PARAM_SIZE_MAX - sizeof(effect_param_t) - paddedParamSize <
+                     p->vsize)) {
+@@ -3160,6 +3357,7 @@ int Effect_command(effect_handle_t  self,
+             uint32_t voffset = paddedParamSize;
+             if(pContext->EffectType == LVM_BASS_BOOST){
+                 p->status = android::BassBoost_getParameter(pContext,
++                                                            p->psize,
+                                                             p->data,
+                                                             &p->vsize,
+                                                             p->data + voffset);
+@@ -3172,6 +3370,7 @@ int Effect_command(effect_handle_t  self,
+ 
+             if(pContext->EffectType == LVM_VIRTUALIZER){
+                 p->status = android::Virtualizer_getParameter(pContext,
++                                                              p->psize,
+                                                               (void *)p->data,
+                                                               &p->vsize,
+                                                               p->data + voffset);
+@@ -3186,6 +3385,7 @@ int Effect_command(effect_handle_t  self,
+                 //ALOGV("\tEqualizer_command cmdCode Case: "
+                 //        "EFFECT_CMD_GET_PARAM start");
+                 p->status = android::Equalizer_getParameter(pContext,
++                                                            p->psize,
+                                                             p->data,
+                                                             &p->vsize,
+                                                             p->data + voffset);
+@@ -3200,6 +3400,7 @@ int Effect_command(effect_handle_t  self,
+             if(pContext->EffectType == LVM_VOLUME){
+                 //ALOGV("\tVolume_command cmdCode Case: EFFECT_CMD_GET_PARAM start");
+                 p->status = android::Volume_getParameter(pContext,
++                                                         p->psize,
+                                                          (void *)p->data,
+                                                          &p->vsize,
+                                                          p->data + voffset);
+@@ -3229,13 +3430,9 @@ int Effect_command(effect_handle_t  self,
+                             "EFFECT_CMD_SET_PARAM: ERROR");
+                     return -EINVAL;
+                 }
+-                effect_param_t *p = (effect_param_t *) pCmdData;
+ 
+-                if (p->psize != sizeof(int32_t)){
+-                    ALOGV("\tLVM_ERROR : BassBoost_command cmdCode Case: "
+-                            "EFFECT_CMD_SET_PARAM: ERROR, psize is not sizeof(int32_t)");
+-                    return -EINVAL;
+-                }
++                effect_param_t * const p = (effect_param_t *) pCmdData;
++                const uint32_t voffset = computeParamVOffset(p);
+ 
+                 //ALOGV("\tnBassBoost_command cmdSize is %d\n"
+                 //        "\tsizeof(effect_param_t) is  %d\n"
+@@ -3245,8 +3442,10 @@ int Effect_command(effect_handle_t  self,
+                 //        cmdSize, sizeof(effect_param_t), p->psize, p->vsize );
+ 
+                 *(int *)pReplyData = android::BassBoost_setParameter(pContext,
+-                                                                    (void *)p->data,
+-                                                                    p->data + p->psize);
++                                                                     p->psize,
++                                                                     (void *)p->data,
++                                                                     p->vsize,
++                                                                     p->data + voffset);
+             }
+             if(pContext->EffectType == LVM_VIRTUALIZER){
+               // Warning this log will fail to properly read an int32_t value, assumes int16_t
+@@ -3264,13 +3463,9 @@ int Effect_command(effect_handle_t  self,
+                             "EFFECT_CMD_SET_PARAM: ERROR");
+                     return -EINVAL;
+                 }
+-                effect_param_t *p = (effect_param_t *) pCmdData;
+ 
+-                if (p->psize != sizeof(int32_t)){
+-                    ALOGV("\tLVM_ERROR : Virtualizer_command cmdCode Case: "
+-                            "EFFECT_CMD_SET_PARAM: ERROR, psize is not sizeof(int32_t)");
+-                    return -EINVAL;
+-                }
++                effect_param_t * const p = (effect_param_t *) pCmdData;
++                const uint32_t voffset = computeParamVOffset(p);
+ 
+                 //ALOGV("\tnVirtualizer_command cmdSize is %d\n"
+                 //        "\tsizeof(effect_param_t) is  %d\n"
+@@ -3280,8 +3475,10 @@ int Effect_command(effect_handle_t  self,
+                 //        cmdSize, sizeof(effect_param_t), p->psize, p->vsize );
+ 
+                 *(int *)pReplyData = android::Virtualizer_setParameter(pContext,
+-                                                                      (void *)p->data,
+-                                                                       p->data + p->psize);
++                                                                       p->psize,
++                                                                       (void *)p->data,
++                                                                       p->vsize,
++                                                                       p->data + voffset);
+             }
+             if(pContext->EffectType == LVM_EQUALIZER){
+                //ALOGV("\tEqualizer_command cmdCode Case: "
+@@ -3297,11 +3494,15 @@ int Effect_command(effect_handle_t  self,
+                             "EFFECT_CMD_SET_PARAM: ERROR");
+                     return -EINVAL;
+                 }
+-                effect_param_t *p = (effect_param_t *) pCmdData;
++
++                effect_param_t * const p = (effect_param_t *) pCmdData;
++                const uint32_t voffset = computeParamVOffset(p);
+ 
+                 *(int *)pReplyData = android::Equalizer_setParameter(pContext,
+-                                                                    (void *)p->data,
+-                                                                     p->data + p->psize);
++                                                                     p->psize,
++                                                                     (void *)p->data,
++                                                                     p->vsize,
++                                                                     p->data + voffset);
+             }
+             if(pContext->EffectType == LVM_VOLUME){
+                 //ALOGV("\tVolume_command cmdCode Case: EFFECT_CMD_SET_PARAM start");
+@@ -3318,11 +3519,15 @@ int Effect_command(effect_handle_t  self,
+                             "EFFECT_CMD_SET_PARAM: ERROR");
+                     return -EINVAL;
+                 }
+-                effect_param_t *p = (effect_param_t *) pCmdData;
++
++                effect_param_t * const p = (effect_param_t *) pCmdData;
++                const uint32_t voffset = computeParamVOffset(p);
+ 
+                 *(int *)pReplyData = android::Volume_setParameter(pContext,
+-                                                                 (void *)p->data,
+-                                                                 p->data + p->psize);
++                                                                  p->psize,
++                                                                  (void *)p->data,
++                                                                  p->vsize,
++                                                                  p->data + voffset);
+             }
+             //ALOGV("\tEffect_command cmdCode Case: EFFECT_CMD_SET_PARAM end");
+         } break;
+diff --git a/frameworks/av/media/libeffects/lvm/wrapper/Reverb/EffectReverb.cpp b/frameworks/av/media/libeffects/lvm/wrapper/Reverb/EffectReverb.cpp
+index 4dc8b45926b943b7fddeb805312299e18c4246f0..19892ddac3db0eb3cf52406d394d715303c08a80 100644
+--- a/frameworks/av/media/libeffects/lvm/wrapper/Reverb/EffectReverb.cpp
++++ b/frameworks/av/media/libeffects/lvm/wrapper/Reverb/EffectReverb.cpp
+@@ -180,12 +180,13 @@ int  Reverb_init            (ReverbContext *pContext);
+ void Reverb_free            (ReverbContext *pContext);
+ int  Reverb_setConfig       (ReverbContext *pContext, effect_config_t *pConfig);
+ void Reverb_getConfig       (ReverbContext *pContext, effect_config_t *pConfig);
+-int  Reverb_setParameter    (ReverbContext *pContext, void *pParam, void *pValue);
++int  Reverb_setParameter    (ReverbContext *pContext, void *pParam, void *pValue, int vsize);
+ int  Reverb_getParameter    (ReverbContext *pContext,
+                              void          *pParam,
+                              uint32_t      *pValueSize,
+                              void          *pValue);
+ int Reverb_LoadPreset       (ReverbContext   *pContext);
++int Reverb_paramValueSize   (int32_t param);
+ 
+ /* Effect Library Interface Implementation */
+ 
+@@ -1747,12 +1748,13 @@ int Reverb_getParameter(ReverbContext *pContext,
+ //  pContext         - handle to instance data
+ //  pParam           - pointer to parameter
+ //  pValue           - pointer to value
++//  vsize            - value size
+ //
+ // Outputs:
+ //
+ //----------------------------------------------------------------------------
+ 
+-int Reverb_setParameter (ReverbContext *pContext, void *pParam, void *pValue){
++int Reverb_setParameter (ReverbContext *pContext, void *pParam, void *pValue, int vsize){
+     int status = 0;
+     int16_t level;
+     int16_t ratio;
+@@ -1776,6 +1778,11 @@ int Reverb_setParameter (ReverbContext *pContext, void *pParam, void *pValue){
+         return 0;
+     }
+ 
++    if (vsize < Reverb_paramValueSize(param)) {
++        android_errorWriteLog(0x534e4554, "63526567");
++        return -EINVAL;
++    }
++
+     switch (param){
+         case REVERB_PARAM_PROPERTIES:
+             ALOGV("\tReverb_setParameter() REVERB_PARAM_PROPERTIES");
+@@ -1851,6 +1858,31 @@ int Reverb_setParameter (ReverbContext *pContext, void *pParam, void *pValue){
+     return status;
+ } /* end Reverb_setParameter */
+ 
++
++/**
++ * returns the size in bytes of the value of each environmental reverb parameter
++ */
++int Reverb_paramValueSize(int32_t param) {
++    switch (param) {
++    case REVERB_PARAM_ROOM_LEVEL:
++    case REVERB_PARAM_ROOM_HF_LEVEL:
++    case REVERB_PARAM_REFLECTIONS_LEVEL:
++    case REVERB_PARAM_REVERB_LEVEL:
++        return sizeof(int16_t); // millibel
++    case REVERB_PARAM_DECAY_TIME:
++    case REVERB_PARAM_REFLECTIONS_DELAY:
++    case REVERB_PARAM_REVERB_DELAY:
++        return sizeof(uint32_t); // milliseconds
++    case REVERB_PARAM_DECAY_HF_RATIO:
++    case REVERB_PARAM_DIFFUSION:
++    case REVERB_PARAM_DENSITY:
++        return sizeof(int16_t); // permille
++    case REVERB_PARAM_PROPERTIES:
++        return sizeof(s_reverb_settings); // struct of all reverb properties
++    }
++    return sizeof(int32_t);
++}
++
+ } // namespace
+ } // namespace
+ 
+@@ -2022,7 +2054,8 @@ int Reverb_command(effect_handle_t  self,
+ 
+             *(int *)pReplyData = android::Reverb_setParameter(pContext,
+                                                              (void *)p->data,
+-                                                              p->data + p->psize);
++                                                              p->data + p->psize,
++                                                              p->vsize);
+         } break;
+ 
+         case EFFECT_CMD_ENABLE:
+diff --git a/frameworks/av/media/libmedia/IDataSource.cpp b/frameworks/av/media/libmedia/IDataSource.cpp
+index 51c9938f66994a12c1a782ea6d31697df74ca146..5ad39fe81c3ade315ff3b96449d6f75a95e37722 100644
+--- a/frameworks/av/media/libmedia/IDataSource.cpp
++++ b/frameworks/av/media/libmedia/IDataSource.cpp
+@@ -54,8 +54,16 @@ struct BpDataSource : public BpInterface<IDataSource> {
+         data.writeInterfaceToken(IDataSource::getInterfaceDescriptor());
+         data.writeInt64(offset);
+         data.writeInt64(size);
+-        remote()->transact(READ_AT, data, &reply);
+-        return reply.readInt64();
++        status_t err = remote()->transact(READ_AT, data, &reply);
++        if (err != OK) {
++            return err;
++        }
++        int64_t value = 0;
++        err = reply.readInt64(&value);
++        if (err != OK) {
++            return err;
++        }
++        return (ssize_t)value;
+     }
+ 
+     virtual status_t getSize(off64_t* size) {
+diff --git a/frameworks/av/media/libmedia/IDrm.cpp b/frameworks/av/media/libmedia/IDrm.cpp
+index 51a113031dd9fa80842fa4df18ea72ece4213b74..393286dcf8c4bfaeb0d0b97ac155fac77cd42159 100644
+--- a/frameworks/av/media/libmedia/IDrm.cpp
++++ b/frameworks/av/media/libmedia/IDrm.cpp
+@@ -559,8 +559,13 @@ IMPLEMENT_META_INTERFACE(Drm, "android.drm.IDrm");
+ 
+ void BnDrm::readVector(const Parcel &data, Vector<uint8_t> &vector) const {
+     uint32_t size = data.readInt32();
+-    vector.insertAt((size_t)0, size);
+-    data.read(vector.editArray(), size);
++    if (vector.insertAt((size_t)0, size) < 0) {
++        vector.clear();
++    }
++    if (data.read(vector.editArray(), size) != NO_ERROR) {
++        vector.clear();
++        android_errorWriteWithInfoLog(0x534e4554, "62872384", -1, NULL, 0);
++    }
+ }
+ 
+ void BnDrm::writeVector(Parcel *reply, Vector<uint8_t> const &vector) const {
+diff --git a/frameworks/av/media/libmedia/IMediaExtractor.cpp b/frameworks/av/media/libmedia/IMediaExtractor.cpp
+index 72d1d7c57f93893b95d1acee9c29d364995472d6..4be111813c5b13b9477f0637913e1579f3a1a0aa 100644
+--- a/frameworks/av/media/libmedia/IMediaExtractor.cpp
++++ b/frameworks/av/media/libmedia/IMediaExtractor.cpp
+@@ -209,11 +209,16 @@ String8 ExtractorInstance::toString() const {
+     for (size_t i = 0; i < tracks.size(); i++) {
+         const String8 desc = trackDescriptions.itemAt(i);
+         str.appendFormat("    track {%s} ", desc.string());
+-        const sp<IMediaSource> source = tracks.itemAt(i).promote();
+-        if (source == NULL) {
+-            str.append(": deleted\n");
++        wp<IMediaSource> wSource = tracks.itemAt(i);
++        if (wSource == NULL) {
++            str.append(": null\n");
+         } else {
+-            str.appendFormat(": active\n");
++            const sp<IMediaSource> source = wSource.promote();
++            if (source == NULL) {
++                str.append(": deleted\n");
++            } else {
++                str.appendFormat(": active\n");
++            }
+         }
+     }
+     return str;
+@@ -232,9 +237,14 @@ void registerMediaSource(
+         if (extractor != NULL && extractor == ex) {
+             if (instance.tracks.size() > 5) {
+                 instance.tracks.resize(5);
++                instance.trackDescriptions.resize(5);
+             }
+             instance.tracks.push_front(source);
+-            instance.trackDescriptions.add(source->getFormat()->toString());
++            if (source != NULL) {
++                instance.trackDescriptions.push_front(source->getFormat()->toString());
++            } else {
++                instance.trackDescriptions.push_front(String8::empty());
++            }
+             break;
+         }
+     }
+diff --git a/frameworks/av/media/libmediaplayerservice/MediaPlayerService.cpp b/frameworks/av/media/libmediaplayerservice/MediaPlayerService.cpp
+index bd16e91e362c0ce5eda20765b33af7af83302e9d..6e689e6a92cf733daeeffc9162ab856803216435 100644
+--- a/frameworks/av/media/libmediaplayerservice/MediaPlayerService.cpp
++++ b/frameworks/av/media/libmediaplayerservice/MediaPlayerService.cpp
+@@ -82,6 +82,9 @@
+ #include "HTTPBase.h"
+ #include "RemoteDisplay.h"
+ 
++static const int kDumpLockRetries = 50;
++static const int kDumpLockSleepUs = 20000;
++
+ namespace {
+ using android::media::Metadata;
+ using android::status_t;
+@@ -405,12 +408,32 @@ status_t MediaPlayerService::Client::dump(int fd, const Vector<String16>& args)
+     snprintf(buffer, 255, "  pid(%d), connId(%d), status(%d), looping(%s)\n",
+             mPid, mConnId, mStatus, mLoop?"true": "false");
+     result.append(buffer);
++
++    sp<MediaPlayerBase> p;
++    sp<AudioOutput> audioOutput;
++    bool locked = false;
++    for (int i = 0; i < kDumpLockRetries; ++i) {
++        if (mLock.tryLock() == NO_ERROR) {
++            locked = true;
++            break;
++        }
++        usleep(kDumpLockSleepUs);
++    }
++
++    if (locked) {
++        p = mPlayer;
++        audioOutput = mAudioOutput;
++        mLock.unlock();
++    } else {
++        result.append("  lock is taken, no dump from player and audio output\n");
++    }
+     write(fd, result.string(), result.size());
+-    if (mPlayer != NULL) {
+-        mPlayer->dump(fd, args);
++
++    if (p != NULL) {
++        p->dump(fd, args);
+     }
+-    if (mAudioOutput != 0) {
+-        mAudioOutput->dump(fd, args);
++    if (audioOutput != 0) {
++        audioOutput->dump(fd, args);
+     }
+     write(fd, "\n", 1);
+     return NO_ERROR;
+@@ -590,7 +613,10 @@ MediaPlayerService::Client::Client(
+ MediaPlayerService::Client::~Client()
+ {
+     ALOGV("Client(%d) destructor pid = %d", mConnId, mPid);
+-    mAudioOutput.clear();
++    {
++        Mutex::Autolock l(mLock);
++        mAudioOutput.clear();
++    }
+     wp<Client> client(this);
+     disconnect();
+     mService->removeClient(client);
+@@ -609,10 +635,9 @@ void MediaPlayerService::Client::disconnect()
+         Mutex::Autolock l(mLock);
+         p = mPlayer;
+         mClient.clear();
++        mPlayer.clear();
+     }
+ 
+-    mPlayer.clear();
+-
+     // clear the notification to prevent callbacks to dead client
+     // and reset the player. We assume the player will serialize
+     // access to itself if necessary.
+@@ -633,7 +658,7 @@ void MediaPlayerService::Client::disconnect()
+ sp<MediaPlayerBase> MediaPlayerService::Client::createPlayer(player_type playerType)
+ {
+     // determine if we have the right player type
+-    sp<MediaPlayerBase> p = mPlayer;
++    sp<MediaPlayerBase> p = getPlayer();
+     if ((p != NULL) && (p->playerType() != playerType)) {
+         ALOGV("delete player");
+         p.clear();
+@@ -721,6 +746,7 @@ void MediaPlayerService::Client::setDataSource_post(
+     }
+ 
+     if (mStatus == OK) {
++        Mutex::Autolock l(mLock);
+         mPlayer = p;
+     }
+ }
+diff --git a/frameworks/av/media/libmediaplayerservice/nuplayer/NuPlayerDecoder.cpp b/frameworks/av/media/libmediaplayerservice/nuplayer/NuPlayerDecoder.cpp
+index 594128c8350fa5015b2fe0db309a52d87ed3a8b0..caaa7356b98d85f02be53366dd7f8393f6a264b7 100644
+--- a/frameworks/av/media/libmediaplayerservice/nuplayer/NuPlayerDecoder.cpp
++++ b/frameworks/av/media/libmediaplayerservice/nuplayer/NuPlayerDecoder.cpp
+@@ -631,6 +631,11 @@ bool NuPlayer::Decoder::handleAnOutputBuffer(
+     sp<ABuffer> buffer;
+     mCodec->getOutputBuffer(index, &buffer);
+ 
++    if (buffer == NULL) {
++        handleError(UNKNOWN_ERROR);
++        return false;
++    }
++
+     if (index >= mOutputBuffers.size()) {
+         for (size_t i = mOutputBuffers.size(); i <= index; ++i) {
+             mOutputBuffers.add();
+diff --git a/frameworks/av/media/libstagefright/ACodec.cpp b/frameworks/av/media/libstagefright/ACodec.cpp
+index 37fd5a51e309bb85d56cc7327050ff4d2c938dc9..706ba4e475539f6cb2f2d5cf54b76f8c7e9f18a1 100644
+--- a/frameworks/av/media/libstagefright/ACodec.cpp
++++ b/frameworks/av/media/libstagefright/ACodec.cpp
+@@ -804,13 +804,22 @@ status_t ACodec::allocateBuffersOnPort(OMX_U32 portIndex) {
+             } else if (type == kMetadataBufferTypeNativeHandleSource) {
+                 bufSize = sizeof(VideoNativeHandleMetadata);
+             }
++#ifdef CAMCORDER_GRALLOC_SOURCE
++            else if (type == kMetadataBufferTypeGrallocSource) {
++                bufSize = sizeof(VideoGrallocMetadata);
++            }
++#endif
+ 
+             // If using gralloc or native source input metadata buffers, allocate largest
+             // metadata size as we prefer to generate native source metadata, but component
+             // may require gralloc source. For camera source, allocate at least enough
+             // size for native metadata buffers.
+             size_t allottedSize = bufSize;
++#ifdef CAMCORDER_GRALLOC_SOURCE
++            if (portIndex == kPortIndexInput && type >= kMetadataBufferTypeGrallocSource) {
++#else
+             if (portIndex == kPortIndexInput && type == kMetadataBufferTypeANWBuffer) {
++#endif
+                 bufSize = max(sizeof(VideoGrallocMetadata), sizeof(VideoNativeMetadata));
+             } else if (portIndex == kPortIndexInput && type == kMetadataBufferTypeCameraSource) {
+                 bufSize = max(bufSize, sizeof(VideoNativeMetadata));
+@@ -1766,6 +1775,14 @@ status_t ACodec::configureCodec(
+             mInputMetadataType = (MetadataBufferType)storeMeta;
+         }
+ 
++#ifdef CAMCORDER_GRALLOC_SOURCE
++        // For this specific case we could be using camera source even if storeMetaDataInBuffers
++        // returns Gralloc source. Pretend that we are; this will force us to use nBufferSize.
++        if (mInputMetadataType == kMetadataBufferTypeGrallocSource) {
++            mInputMetadataType = kMetadataBufferTypeCameraSource;
++        }
++#endif
++
+         uint32_t usageBits;
+         if (mOMX->getParameter(
+                 mNode, (OMX_INDEXTYPE)OMX_IndexParamConsumerUsageBits,
+@@ -6036,6 +6053,9 @@ void ACodec::BaseState::onInputBufferFilled(const sp<AMessage> &msg) {
+                 status_t err2 = OK;
+                 switch (metaType) {
+                 case kMetadataBufferTypeInvalid:
++#ifdef CAMCORDER_GRALLOC_SOURCE
++                case kMetadataBufferTypeCameraSource:
++#endif
+                     break;
+ #ifndef OMX_ANDROID_COMPILE_AS_32BIT_ON_64BIT_PLATFORMS
+                 case kMetadataBufferTypeNativeHandleSource:
+@@ -6267,6 +6287,10 @@ bool ACodec::BaseState::onOMXFillBufferDone(
+                 native_handle_t *handle = NULL;
+                 VideoNativeHandleMetadata &nativeMeta =
+                     *(VideoNativeHandleMetadata *)info->mData->data();
++#ifdef CAMCORDER_GRALLOC_SOURCE
++                VideoGrallocMetadata &grallocMeta =
++                    *(VideoGrallocMetadata *)info->mData->data();
++#endif
+                 if (info->mData->size() >= sizeof(nativeMeta)
+                         && nativeMeta.eType == kMetadataBufferTypeNativeHandleSource) {
+ #ifdef OMX_ANDROID_COMPILE_AS_32BIT_ON_64BIT_PLATFORMS
+@@ -6276,6 +6300,12 @@ bool ACodec::BaseState::onOMXFillBufferDone(
+                     handle = (native_handle_t *)nativeMeta.pHandle;
+ #endif
+                 }
++#ifdef CAMCORDER_GRALLOC_SOURCE
++                else if (info->mData->size() >= sizeof(grallocMeta)
++                        && grallocMeta.eType == kMetadataBufferTypeGrallocSource) {
++                    handle = (native_handle_t *)(uintptr_t)grallocMeta.pHandle;
++                }
++#endif
+                 info->mData->meta()->setPointer("handle", handle);
+                 info->mData->meta()->setInt32("rangeOffset", rangeOffset);
+                 info->mData->meta()->setInt32("rangeLength", rangeLength);
+@@ -6968,10 +6998,12 @@ void ACodec::LoadedState::onCreateInputSurface(
+         err = mCodec->mOMX->createInputSurface(
+                 mCodec->mNode, kPortIndexInput, dataSpace, &bufferProducer,
+                 &mCodec->mInputMetadataType);
++#ifndef CAMCORDER_GRALLOC_SOURCE
+         // framework uses ANW buffers internally instead of gralloc handles
+         if (mCodec->mInputMetadataType == kMetadataBufferTypeGrallocSource) {
+             mCodec->mInputMetadataType = kMetadataBufferTypeANWBuffer;
+         }
++#endif
+     }
+ 
+     if (err == OK) {
+@@ -7014,10 +7046,12 @@ void ACodec::LoadedState::onSetInputSurface(
+         err = mCodec->mOMX->setInputSurface(
+                 mCodec->mNode, kPortIndexInput, surface->getBufferConsumer(),
+                 &mCodec->mInputMetadataType);
++#ifndef CAMCORDER_GRALLOC_SOURCE
+         // framework uses ANW buffers internally instead of gralloc handles
+         if (mCodec->mInputMetadataType == kMetadataBufferTypeGrallocSource) {
+             mCodec->mInputMetadataType = kMetadataBufferTypeANWBuffer;
+         }
++#endif
+     }
+ 
+     if (err == OK) {
+diff --git a/frameworks/av/media/libstagefright/Android.mk b/frameworks/av/media/libstagefright/Android.mk
+index 38485021e02faa40d3eb003d5e3ca4288ccd5d69..c06f6a4280a0bfefd1d1c60aeca858f8e660dd50 100644
+--- a/frameworks/av/media/libstagefright/Android.mk
++++ b/frameworks/av/media/libstagefright/Android.mk
+@@ -124,6 +124,10 @@ LOCAL_SHARED_LIBRARIES += \
+         libdl \
+         libRScpp \
+ 
++ifeq ($(TARGET_HAS_LEGACY_CAMERA_HAL1),true)
++LOCAL_CFLAGS += -DCAMCORDER_GRALLOC_SOURCE
++endif
++
+ LOCAL_CFLAGS += -Wno-multichar -Werror -Wno-error=deprecated-declarations -Wall
+ 
+ # enable experiments only in userdebug and eng builds
+diff --git a/frameworks/av/media/libstagefright/CameraSource.cpp b/frameworks/av/media/libstagefright/CameraSource.cpp
+index 893da89bbb12e00e700743229f69610e309a003e..bdef0574f979b397478b01cbc7db733c0a3e6607 100644
+--- a/frameworks/av/media/libstagefright/CameraSource.cpp
++++ b/frameworks/av/media/libstagefright/CameraSource.cpp
+@@ -950,6 +950,14 @@ void CameraSource::releaseRecordingFrame(const sp<IMemory>& frame) {
+ 
+         if (handle != nullptr) {
+             // Frame contains a VideoNativeHandleMetadata. Send the handle back to camera.
++            ssize_t offset;
++            size_t size;
++            sp<IMemoryHeap> heap = frame->getMemory(&offset, &size);
++            if (heap->getHeapID() != mMemoryHeapBase->getHeapID()) {
++                ALOGE("%s: Mismatched heap ID, ignoring release (got %x, expected %x)",
++		     __FUNCTION__, heap->getHeapID(), mMemoryHeapBase->getHeapID());
++                return;
++            }
+             releaseRecordingFrameHandle(handle);
+             mMemoryBases.push_back(frame);
+             mMemoryBaseAvailableCond.signal();
+@@ -1250,6 +1258,10 @@ void CameraSource::processBufferQueueFrame(BufferItem& buffer) {
+ MetadataBufferType CameraSource::metaDataStoredInVideoBuffers() const {
+     ALOGV("metaDataStoredInVideoBuffers");
+ 
++#ifdef CAMCORDER_GRALLOC_SOURCE
++    return kMetadataBufferTypeGrallocSource;
++#endif
++
+     // Output buffers will contain metadata if camera sends us buffer in metadata mode or via
+     // buffer queue.
+     switch (mVideoBufferMode) {
+diff --git a/frameworks/av/media/libstagefright/MPEG4Extractor.cpp b/frameworks/av/media/libstagefright/MPEG4Extractor.cpp
+index f42fbcf2973c6db6506c8fc92e9c11180e66290c..203792334a7879b08fbdc5eb9325a1c65fd7c223 100644
+--- a/frameworks/av/media/libstagefright/MPEG4Extractor.cpp
++++ b/frameworks/av/media/libstagefright/MPEG4Extractor.cpp
+@@ -72,6 +72,7 @@ public:
+                 Vector<SidxEntry> &sidx,
+                 const Trex *trex,
+                 off64_t firstMoofOffset);
++    virtual status_t init();
+ 
+     virtual status_t start(MetaData *params = NULL);
+     virtual status_t stop();
+@@ -468,6 +469,22 @@ sp<MetaData> MPEG4Extractor::getTrackMetaData(
+         const char *mime;
+         CHECK(track->meta->findCString(kKeyMIMEType, &mime));
+         if (!strncasecmp("video/", mime, 6)) {
++            // MPEG2 tracks do not provide CSD, so read the stream header
++            if (!strcmp(mime, MEDIA_MIMETYPE_VIDEO_MPEG2)) {
++                off64_t offset;
++                size_t size;
++                if (track->sampleTable->getMetaDataForSample(
++                            0 /* sampleIndex */, &offset, &size, NULL /* sampleTime */) == OK) {
++                    if (size > kMaxTrackHeaderSize) {
++                        size = kMaxTrackHeaderSize;
++                    }
++                    uint8_t header[kMaxTrackHeaderSize];
++                    if (mDataSource->readAt(offset, &header, size) == (ssize_t)size) {
++                        track->meta->setData(kKeyStreamHeader, 'mdat', header, size);
++                    }
++                }
++            }
++
+             if (mMoofOffset > 0) {
+                 int64_t duration;
+                 if (track->meta->findInt64(kKeyDuration, &duration)) {
+@@ -488,22 +505,6 @@ sp<MetaData> MPEG4Extractor::getTrackMetaData(
+                             ((int64_t)sampleTime * 1000000) / track->timescale);
+                 }
+             }
+-
+-            // MPEG2 tracks do not provide CSD, so read the stream header
+-            if (!strcmp(mime, MEDIA_MIMETYPE_VIDEO_MPEG2)) {
+-                off64_t offset;
+-                size_t size;
+-                if (track->sampleTable->getMetaDataForSample(
+-                            0 /* sampleIndex */, &offset, &size, NULL /* sampleTime */) == OK) {
+-                    if (size > kMaxTrackHeaderSize) {
+-                        size = kMaxTrackHeaderSize;
+-                    }
+-                    uint8_t header[kMaxTrackHeaderSize];
+-                    if (mDataSource->readAt(offset, &header, size) == (ssize_t)size) {
+-                        track->meta->setData(kKeyStreamHeader, 'mdat', header, size);
+-                    }
+-                }
+-            }
+         }
+     }
+ 
+@@ -935,6 +936,12 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+                 ALOGE("moov: depth %d", depth);
+                 return ERROR_MALFORMED;
+             }
++
++            if (chunk_type == FOURCC('m', 'o', 'o', 'v') && mInitCheck == OK) {
++                ALOGE("duplicate moov");
++                return ERROR_MALFORMED;
++            }
++
+             if (chunk_type == FOURCC('m', 'o', 'o', 'f') && !mMoofFound) {
+                 // store the offset of the first segment
+                 mMoofFound = true;
+@@ -1008,6 +1015,12 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+                 if (!mLastTrack->meta->findInt32(kKeyTrackID, &trackId)) {
+                     mLastTrack->skipTrack = true;
+                 }
++
++                status_t err = verifyTrack(mLastTrack);
++                if (err != OK) {
++                    mLastTrack->skipTrack = true;
++                }
++
+                 if (mLastTrack->skipTrack) {
+                     Track *cur = mFirstTrack;
+ 
+@@ -1025,12 +1038,6 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+ 
+                     return OK;
+                 }
+-
+-                status_t err = verifyTrack(mLastTrack);
+-
+-                if (err != OK) {
+-                    return err;
+-                }
+             } else if (chunk_type == FOURCC('m', 'o', 'o', 'v')) {
+                 mInitCheck = OK;
+ 
+@@ -1233,6 +1240,7 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+             ALOGV("allocated pssh @ %p", pssh.data);
+             ssize_t requested = (ssize_t) pssh.datalen;
+             if (mDataSource->readAt(data_offset + 24, pssh.data, requested) < requested) {
++                delete[] pssh.data;
+                 return ERROR_IO;
+             }
+             mPssh.push_back(pssh);
+@@ -2147,7 +2155,10 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+             *offset += chunk_size;
+ 
+             if (underQTMetaPath(mPath, 3)) {
+-                parseQTMetaKey(data_offset, chunk_data_size);
++                status_t err = parseQTMetaKey(data_offset, chunk_data_size);
++                if (err != OK) {
++                    return err;
++                }
+             }
+             break;
+         }
+@@ -2306,7 +2317,10 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+ 
+         case FOURCC('s', 'i', 'd', 'x'):
+         {
+-            parseSegmentIndex(data_offset, chunk_data_size);
++            status_t err = parseSegmentIndex(data_offset, chunk_data_size);
++            if (err != OK) {
++                return err;
++            }
+             *offset += chunk_size;
+             return UNKNOWN_ERROR; // stop parsing after sidx
+         }
+@@ -2348,7 +2362,10 @@ status_t MPEG4Extractor::parseChunk(off64_t *offset, int depth) {
+             // check if we're parsing 'ilst' for meta keys
+             // if so, treat type as a number (key-id).
+             if (underQTMetaPath(mPath, 3)) {
+-                parseQTMetaVal(chunk_type, data_offset, chunk_data_size);
++                status_t err = parseQTMetaVal(chunk_type, data_offset, chunk_data_size);
++                if (err != OK) {
++                    return err;
++                }
+             }
+ 
+             *offset += chunk_size;
+@@ -2825,8 +2842,10 @@ status_t MPEG4Extractor::parseITunesMetaData(off64_t offset, size_t size) {
+                     int32_t delay, padding;
+                     if (sscanf(mLastCommentData,
+                                " %*x %x %x %*x", &delay, &padding) == 2) {
+-                        if (mLastTrack == NULL)
++                        if (mLastTrack == NULL) {
++                            delete[] buffer;
+                             return ERROR_MALFORMED;
++                        }
+ 
+                         mLastTrack->meta->setInt32(kKeyEncoderDelay, delay);
+                         mLastTrack->meta->setInt32(kKeyEncoderPadding, padding);
+@@ -2903,7 +2922,7 @@ status_t MPEG4Extractor::parseColorInfo(off64_t offset, size_t size) {
+ 
+     int32_t type = U32_AT(&buffer[0]);
+     if ((type == FOURCC('n', 'c', 'l', 'x') && size >= 11)
+-            || (type == FOURCC('n', 'c', 'l', 'c' && size >= 10))) {
++            || (type == FOURCC('n', 'c', 'l', 'c') && size >= 10)) {
+         int32_t primaries = U16_AT(&buffer[4]);
+         int32_t transfer = U16_AT(&buffer[6]);
+         int32_t coeffs = U16_AT(&buffer[8]);
+@@ -2981,6 +3000,13 @@ status_t MPEG4Extractor::parse3GPPMetaData(off64_t offset, size_t size, int dept
+         }
+         case FOURCC('y', 'r', 'r', 'c'):
+         {
++            if (size < 6) {
++                delete[] buffer;
++                buffer = NULL;
++                ALOGE("b/62133227");
++                android_errorWriteLog(0x534e4554, "62133227");
++                return ERROR_MALFORMED;
++            }
+             char tmp[5];
+             uint16_t year = U16_AT(&buffer[4]);
+ 
+@@ -3003,6 +3029,8 @@ status_t MPEG4Extractor::parse3GPPMetaData(off64_t offset, size_t size, int dept
+ 
+         // smallest possible valid UTF-16 string w BOM: 0xfe 0xff 0x00 0x00
+         if (size < 6) {
++            delete[] buffer;
++            buffer = NULL;
+             return ERROR_MALFORMED;
+         }
+ 
+@@ -3171,9 +3199,13 @@ sp<IMediaSource> MPEG4Extractor::getTrack(size_t index) {
+         }
+     }
+ 
+-    return new MPEG4Source(this,
++    sp<MPEG4Source> source =  new MPEG4Source(this,
+             track->meta, mDataSource, track->timescale, track->sampleTable,
+             mSidxEntries, trex, mMoofOffset);
++    if (source->init() != OK) {
++        return NULL;
++    }
++    return source;
+ }
+ 
+ // static
+@@ -3570,6 +3602,7 @@ MPEG4Source::MPEG4Source(
+       mTrex(trex),
+       mFirstMoofOffset(firstMoofOffset),
+       mCurrentMoofOffset(firstMoofOffset),
++      mNextMoofOffset(-1),
+       mCurrentTime(0),
+       mCurrentSampleInfoAllocSize(0),
+       mCurrentSampleInfoSizes(NULL),
+@@ -3634,10 +3667,14 @@ MPEG4Source::MPEG4Source(
+ 
+     CHECK(format->findInt32(kKeyTrackID, &mTrackId));
+ 
++}
++
++status_t MPEG4Source::init() {
+     if (mFirstMoofOffset != 0) {
+         off64_t offset = mFirstMoofOffset;
+-        parseChunk(&offset);
++        return parseChunk(&offset);
+     }
++    return OK;
+ }
+ 
+ MPEG4Source::~MPEG4Source() {
+@@ -3764,13 +3801,35 @@ status_t MPEG4Source::parseChunk(off64_t *offset) {
+ 
+                 while (true) {
+                     if (mDataSource->readAt(*offset, hdr, 8) < 8) {
+-                        return ERROR_END_OF_STREAM;
++                        // no more box to the end of file.
++                        break;
+                     }
+                     chunk_size = ntohl(hdr[0]);
+                     chunk_type = ntohl(hdr[1]);
++                    if (chunk_size == 1) {
++                        // ISO/IEC 14496-12:2012, 8.8.4 Movie Fragment Box, moof is a Box
++                        // which is defined in 4.2 Object Structure.
++                        // When chunk_size==1, 8 bytes follows as "largesize".
++                        if (mDataSource->readAt(*offset + 8, &chunk_size, 8) < 8) {
++                            return ERROR_IO;
++                        }
++                        chunk_size = ntoh64(chunk_size);
++                        if (chunk_size < 16) {
++                            // The smallest valid chunk is 16 bytes long in this case.
++                            return ERROR_MALFORMED;
++                        }
++                    } else if (chunk_size == 0) {
++                        // next box extends to end of file.
++                    } else if (chunk_size < 8) {
++                        // The smallest valid chunk is 8 bytes long in this case.
++                        return ERROR_MALFORMED;
++                    }
++
+                     if (chunk_type == FOURCC('m', 'o', 'o', 'f')) {
+                         mNextMoofOffset = *offset;
+                         break;
++                    } else if (chunk_size == 0) {
++                        break;
+                     }
+                     *offset += chunk_size;
+                 }
+@@ -4428,6 +4487,8 @@ status_t MPEG4Source::read(
+         }
+         if (size > mBuffer->size()) {
+             ALOGE("buffer too small: %zu > %zu", size, mBuffer->size());
++            mBuffer->release();
++            mBuffer = NULL;
+             return ERROR_BUFFER_TOO_SMALL;
+         }
+     }
+@@ -4648,17 +4709,25 @@ status_t MPEG4Source::fragmentedRead(
+                 totalOffset += se->mSize;
+             }
+             mCurrentMoofOffset = totalOffset;
++            mNextMoofOffset = -1;
+             mCurrentSamples.clear();
+             mCurrentSampleIndex = 0;
+-            parseChunk(&totalOffset);
++            status_t err = parseChunk(&totalOffset);
++            if (err != OK) {
++                return err;
++            }
+             mCurrentTime = totalTime * mTimescale / 1000000ll;
+         } else {
+             // without sidx boxes, we can only seek to 0
+             mCurrentMoofOffset = mFirstMoofOffset;
++            mNextMoofOffset = -1;
+             mCurrentSamples.clear();
+             mCurrentSampleIndex = 0;
+             off64_t tmp = mCurrentMoofOffset;
+-            parseChunk(&tmp);
++            status_t err = parseChunk(&tmp);
++            if (err != OK) {
++                return err;
++            }
+             mCurrentTime = 0;
+         }
+ 
+@@ -4687,7 +4756,10 @@ status_t MPEG4Source::fragmentedRead(
+             mCurrentMoofOffset = nextMoof;
+             mCurrentSamples.clear();
+             mCurrentSampleIndex = 0;
+-            parseChunk(&nextMoof);
++            status_t err = parseChunk(&nextMoof);
++            if (err != OK) {
++                return err;
++            }
+             if (mCurrentSampleIndex >= mCurrentSamples.size()) {
+                 return ERROR_END_OF_STREAM;
+             }
+@@ -4709,6 +4781,8 @@ status_t MPEG4Source::fragmentedRead(
+         }
+         if (size > mBuffer->size()) {
+             ALOGE("buffer too small: %zu > %zu", size, mBuffer->size());
++            mBuffer->release();
++            mBuffer = NULL;
+             return ERROR_BUFFER_TOO_SMALL;
+         }
+     }
+diff --git a/frameworks/av/media/libstagefright/NuMediaExtractor.cpp b/frameworks/av/media/libstagefright/NuMediaExtractor.cpp
+index 4558b3c1cf2b249763ec7ce55e58d4bb416ff27e..c3e8f2047336624067c4727acc73286f3c92bfbc 100644
+--- a/frameworks/av/media/libstagefright/NuMediaExtractor.cpp
++++ b/frameworks/av/media/libstagefright/NuMediaExtractor.cpp
+@@ -305,6 +305,10 @@ status_t NuMediaExtractor::selectTrack(size_t index) {
+ 
+     sp<IMediaSource> source = mImpl->getTrack(index);
+ 
++    if (source == nullptr) {
++        return ERROR_MALFORMED;
++    }
++
+     status_t ret = source->start();
+     if (ret != OK) {
+         return ret;
+diff --git a/frameworks/av/media/libstagefright/OMXClient.cpp b/frameworks/av/media/libstagefright/OMXClient.cpp
+index e40dbcf5566485f0e2a6b58ed3316f83e1b35085..4f063495596364a3027548261236408b363bb7db 100644
+--- a/frameworks/av/media/libstagefright/OMXClient.cpp
++++ b/frameworks/av/media/libstagefright/OMXClient.cpp
+@@ -207,6 +207,12 @@ bool MuxOMX::isLocalNode_l(node_id node) const {
+ // static
+ MuxOMX::node_location MuxOMX::getPreferredCodecLocation(const char *name) {
+     if (sCodecProcessEnabled) {
++
++        // Tegra ICS codecs fail to allocate input/output buffers when located in CODECPROCESS
++        if (!strncasecmp(name, "OMX.Nvidia.", 11)) {
++            return MEDIAPROCESS;
++        }
++
+         // all codecs go to codec process unless excluded using system property, in which case
+         // all non-secure decoders, OMX.google.* codecs and encoders can go in the codec process
+         // (non-OMX.google.* encoders can be excluded using system property.)
+diff --git a/frameworks/av/media/libstagefright/OggExtractor.cpp b/frameworks/av/media/libstagefright/OggExtractor.cpp
+index 37e8e9c82c79195f505d1214a771960ef282f070..752f2fe20cda0f7e022a0218d72e39a3a7a0693e 100644
+--- a/frameworks/av/media/libstagefright/OggExtractor.cpp
++++ b/frameworks/av/media/libstagefright/OggExtractor.cpp
+@@ -578,6 +578,10 @@ status_t MyOpusExtractor::readNextPacket(MediaBuffer **out) {
+             }
+             // First two pages are header pages.
+             if (err == ERROR_END_OF_STREAM || mCurrentPage.mPageNo > 2) {
++                if (mBuf != NULL) {
++                    mBuf->release();
++                    mBuf = NULL;
++                }
+                 break;
+             }
+             curGranulePosition = mCurrentPage.mGranulePosition;
+@@ -697,7 +701,21 @@ status_t MyOggExtractor::_readNextPacket(MediaBuffer **out, bool calcVorbisTimes
+             if (buffer != NULL) {
+                 fullSize += buffer->range_length();
+             }
+-            MediaBuffer *tmp = new MediaBuffer(fullSize);
++            if (fullSize > 16 * 1024 * 1024) { // arbitrary limit of 16 MB packet size
++                if (buffer != NULL) {
++                    buffer->release();
++                }
++                ALOGE("b/36592202");
++                return ERROR_MALFORMED;
++            }
++            MediaBuffer *tmp = new (std::nothrow) MediaBuffer(fullSize);
++            if (tmp == NULL) {
++                if (buffer != NULL) {
++                    buffer->release();
++                }
++                ALOGE("b/36592202");
++                return ERROR_MALFORMED;
++            }
+             if (buffer != NULL) {
+                 memcpy(tmp->data(), buffer->data(), buffer->range_length());
+                 tmp->set_range(0, buffer->range_length());
+diff --git a/frameworks/av/media/libstagefright/SampleTable.cpp b/frameworks/av/media/libstagefright/SampleTable.cpp
+index ee5fdf0419c3ba8f0d54aacb4dca706b484197ec..70d6cb707f8da9f8867e7de4e4c1d4561d0f77d8 100644
+--- a/frameworks/av/media/libstagefright/SampleTable.cpp
++++ b/frameworks/av/media/libstagefright/SampleTable.cpp
+@@ -561,7 +561,7 @@ status_t SampleTable::setSyncSampleParams(off64_t data_offset, size_t data_size)
+ 
+     if (mDataSource->readAt(data_offset + 8, mSyncSamples,
+             (size_t)allocSize) != (ssize_t)allocSize) {
+-        delete mSyncSamples;
++        delete[] mSyncSamples;
+         mSyncSamples = NULL;
+         return ERROR_IO;
+     }
+@@ -987,4 +987,3 @@ int32_t SampleTable::getCompositionTimeOffset(uint32_t sampleIndex) {
+ }
+ 
+ }  // namespace android
+-
+diff --git a/frameworks/av/media/libstagefright/SurfaceMediaSource.cpp b/frameworks/av/media/libstagefright/SurfaceMediaSource.cpp
+index 15ff5697d9b973d49d81d4552a3f12f0d63f49b4..0e9b4e6cf760693d7f0791a568a214468bdfbc6e 100644
+--- a/frameworks/av/media/libstagefright/SurfaceMediaSource.cpp
++++ b/frameworks/av/media/libstagefright/SurfaceMediaSource.cpp
+@@ -129,7 +129,11 @@ status_t SurfaceMediaSource::setFrameRate(int32_t fps)
+ 
+ MetadataBufferType SurfaceMediaSource::metaDataStoredInVideoBuffers() const {
+     ALOGV("isMetaDataStoredInVideoBuffers");
++#ifdef CAMCORDER_GRALLOC_SOURCE
++    return kMetadataBufferTypeGrallocSource;
++#else
+     return kMetadataBufferTypeANWBuffer;
++#endif
+ }
+ 
+ int32_t SurfaceMediaSource::getFrameRate( ) const {
+@@ -250,6 +254,35 @@ sp<MetaData> SurfaceMediaSource::getFormat()
+     return meta;
+ }
+ 
++#ifdef CAMCORDER_GRALLOC_SOURCE
++// Pass the data to the MediaBuffer. Pass in only the metadata
++// The metadata passed consists of two parts:
++// 1. First, there is an integer indicating that it is a GRAlloc
++// source (kMetadataBufferTypeGrallocSource)
++// 2. This is followed by the buffer_handle_t that is a handle to the
++// GRalloc buffer. The encoder needs to interpret this GRalloc handle
++// and encode the frames.
++// --------------------------------------------------------------
++// |  kMetadataBufferTypeGrallocSource | sizeof(buffer_handle_t) |
++// --------------------------------------------------------------
++// Note: Call only when you have the lock
++static void passMetadataBuffer(MediaBuffer **buffer,
++        buffer_handle_t bufferHandle) {
++    *buffer = new MediaBuffer(4 + sizeof(buffer_handle_t));
++    char *data = (char *)(*buffer)->data();
++    if (data == NULL) {
++        ALOGE("Cannot allocate memory for metadata buffer!");
++        return;
++    }
++    OMX_U32 type = kMetadataBufferTypeGrallocSource;
++    memcpy(data, &type, 4);
++    memcpy(data + 4, &bufferHandle, sizeof(buffer_handle_t));
++
++    ALOGV("handle = %p, , offset = %zu, length = %zu",
++            bufferHandle, (*buffer)->range_length(), (*buffer)->range_offset());
++}
++#endif
++
+ // Pass the data to the MediaBuffer. Pass in only the metadata
+ // Note: Call only when you have the lock
+ void SurfaceMediaSource::passMetadataBuffer_l(MediaBuffer **buffer,
+@@ -352,7 +385,11 @@ status_t SurfaceMediaSource::read(
+     mNumFramesEncoded++;
+     // Pass the data to the MediaBuffer. Pass in only the metadata
+ 
++#ifdef CAMCORDER_GRALLOC_SOURCE
++    passMetadataBuffer(buffer, mSlots[mCurrentSlot].mGraphicBuffer->handle);
++#else
+     passMetadataBuffer_l(buffer, mSlots[mCurrentSlot].mGraphicBuffer->getNativeBuffer());
++#endif
+ 
+     (*buffer)->setObserver(this);
+     (*buffer)->add_ref();
+diff --git a/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.cpp b/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.cpp
+index f00a5d1b0c4fa034a4968589fd1a0668e60fc1a5..44415e2e01c118cb3a5fe5f750a7a844c6f358bc 100644
+--- a/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.cpp
++++ b/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.cpp
+@@ -16,6 +16,7 @@
+ 
+ //#define LOG_NDEBUG 0
+ #define LOG_TAG "SoftAACEncoder2"
++#include <log/log.h>
+ #include <utils/Log.h>
+ 
+ #include "SoftAACEncoder2.h"
+@@ -61,6 +62,7 @@ SoftAACEncoder2::SoftAACEncoder2(
+       mSentCodecSpecificData(false),
+       mInputSize(0),
+       mInputFrame(NULL),
++      mAllocatedFrameSize(0),
+       mInputTimeUs(-1ll),
+       mSawInputEOS(false),
+       mSignalledError(false) {
+@@ -565,6 +567,15 @@ void SoftAACEncoder2::onQueueFilled(OMX_U32 /* portIndex */) {
+ 
+             if (mInputFrame == NULL) {
+                 mInputFrame = new int16_t[numBytesPerInputFrame / sizeof(int16_t)];
++                mAllocatedFrameSize = numBytesPerInputFrame;
++            } else if (mAllocatedFrameSize != numBytesPerInputFrame) {
++                ALOGE("b/34621073: changed size from %d to %d",
++                        (int)mAllocatedFrameSize, (int)numBytesPerInputFrame);
++                android_errorWriteLog(0x534e4554,"34621073");
++                delete mInputFrame;
++                mInputFrame = new int16_t[numBytesPerInputFrame / sizeof(int16_t)];
++                mAllocatedFrameSize = numBytesPerInputFrame;
++
+             }
+ 
+             if (mInputSize == 0) {
+@@ -715,6 +726,7 @@ void SoftAACEncoder2::onReset() {
+     delete[] mInputFrame;
+     mInputFrame = NULL;
+     mInputSize = 0;
++    mAllocatedFrameSize = 0;
+ 
+     mSentCodecSpecificData = false;
+     mInputTimeUs = -1ll;
+diff --git a/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.h b/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.h
+index f1b81e18f65749386bca364b9085255b1db8742d..123fd253f7c4b501d5366cf6e41e9fa5a9a6438c 100644
+--- a/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.h
++++ b/frameworks/av/media/libstagefright/codecs/aacenc/SoftAACEncoder2.h
+@@ -62,6 +62,7 @@ private:
+     bool mSentCodecSpecificData;
+     size_t mInputSize;
+     int16_t *mInputFrame;
++    size_t mAllocatedFrameSize;
+     int64_t mInputTimeUs;
+ 
+     bool mSawInputEOS;
+diff --git a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.cpp b/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.cpp
+index 9e7a3be158a445d02d16f9c940e2b35d41e786c9..5b06722fbcbd7824990711d02ec803399b1f7d4e 100644
+--- a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.cpp
++++ b/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.cpp
+@@ -614,6 +614,7 @@ OMX_ERRORTYPE SoftAVC::initEncoder() {
+     IV_STATUS_T status;
+     WORD32 level;
+     uint32_t displaySizeY;
++
+     CHECK(!mStarted);
+ 
+     OMX_ERRORTYPE errType = OMX_ErrorNone;
+@@ -917,6 +918,9 @@ OMX_ERRORTYPE SoftAVC::releaseEncoder() {
+         }
+     }
+ 
++    // clear other pointers into the space being free()d
++    mCodecCtx = NULL;
++
+     mStarted = false;
+ 
+     return OMX_ErrorNone;
+@@ -1509,6 +1513,14 @@ void SoftAVC::onQueueFilled(OMX_U32 portIndex) {
+     return;
+ }
+ 
++void SoftAVC::onReset() {
++    SoftVideoEncoderOMXComponent::onReset();
++
++    if (releaseEncoder() != OMX_ErrorNone) {
++        ALOGW("releaseEncoder failed");
++    }
++}
++
+ }  // namespace android
+ 
+ android::SoftOMXComponent *createSoftOMXComponent(
+diff --git a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h b/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h
+index cf6f899af48d813f3f969eee08d469dea7f354b5..8b24b629eea0e6a9500fd2e34d590e2ef0975564 100644
+--- a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h
++++ b/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h
+@@ -136,6 +136,8 @@ struct SoftAVC : public SoftVideoEncoderOMXComponent {
+ protected:
+     virtual ~SoftAVC();
+ 
++    virtual void onReset();
++
+ private:
+     enum {
+         kNumBuffers = 2,
+diff --git a/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/SoftMPEG4.cpp b/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/SoftMPEG4.cpp
+index 1dd631ad31f6a32d7ab3693e25d7acd8db041214..411a251d150717ad633d3e7362ef65d735c8c536 100644
+--- a/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/SoftMPEG4.cpp
++++ b/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/SoftMPEG4.cpp
+@@ -255,13 +255,28 @@ void SoftMPEG4::onQueueFilled(OMX_U32 /* portIndex */) {
+             mSignalledError = true;
+             return;
+         }
++
++        // Need to check if header contains new info, e.g., width/height, etc.
++        VopHeaderInfo header_info;
++        uint8_t *bitstreamTmp = bitstream;
++        if (PVDecodeVopHeader(
++                    mHandle, &bitstreamTmp, &timestamp, &tmp,
++                    &header_info, &useExtTimestamp,
++                    outHeader->pBuffer) != PV_TRUE) {
++            ALOGE("failed to decode vop header.");
++
++            notify(OMX_EventError, OMX_ErrorUndefined, 0, NULL);
++            mSignalledError = true;
++            return;
++        }
++        if (handlePortSettingsChange()) {
++            return;
++        }
++
+         // The PV decoder is lying to us, sometimes it'll claim to only have
+         // consumed a subset of the buffer when it clearly consumed all of it.
+         // ignore whatever it says...
+-        if (PVDecodeVideoFrame(
+-                    mHandle, &bitstream, &timestamp, &tmp,
+-                    &useExtTimestamp,
+-                    outHeader->pBuffer) != PV_TRUE) {
++        if (PVDecodeVopBody(mHandle, &tmp) != PV_TRUE) {
+             ALOGE("failed to decode video frame.");
+ 
+             notify(OMX_EventError, OMX_ErrorUndefined, 0, NULL);
+diff --git a/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vlc_decode.cpp b/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vlc_decode.cpp
+index f7192b1c0f781ff415146a99667c8f35e2ffa908..7202f982eba516c2c0fff136e573ab3017e4e3a7 100644
+--- a/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vlc_decode.cpp
++++ b/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vlc_decode.cpp
+@@ -560,7 +560,7 @@ int PV_VlcDecMCBPC_com_inter_H263(BitstreamDecVideo *stream)
+ 
+     BitstreamShow13Bits(stream, &code);
+ 
+-    if (code == 0)
++    if (code < 8)
+     {
+         return VLC_CODE_ERROR;
+     }
+diff --git a/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vop.cpp b/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vop.cpp
+index 60c79a662ed8af08a3cbf9e33ed5548b26faf040..f18f789b99750bf053bd22419c7434b53719f2f5 100644
+--- a/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vop.cpp
++++ b/frameworks/av/media/libstagefright/codecs/m4v_h263/dec/src/vop.cpp
+@@ -15,6 +15,8 @@
+  * and limitations under the License.
+  * -------------------------------------------------------------------
+  */
++#include "log/log.h"
++
+ #include "mp4dec_lib.h"
+ #include "bitstream.h"
+ #include "vlc_decode.h"
+@@ -1336,8 +1338,7 @@ PV_STATUS DecodeShortHeader(VideoDecData *video, Vop *currVop)
+             }
+             tmpvar = BitstreamReadBits16(stream, 9);
+ 
+-            video->displayWidth = (tmpvar + 1) << 2;
+-            video->width = (video->displayWidth + 15) & -16;
++            int tmpDisplayWidth = (tmpvar + 1) << 2;
+             /* marker bit */
+             if (!BitstreamRead1Bits(stream))
+             {
+@@ -1350,14 +1351,21 @@ PV_STATUS DecodeShortHeader(VideoDecData *video, Vop *currVop)
+                 status = PV_FAIL;
+                 goto return_point;
+             }
+-            video->displayHeight = tmpvar << 2;
+-            video->height = (video->displayHeight + 15) & -16;
++            int tmpDisplayHeight = tmpvar << 2;
++            int tmpHeight = (tmpDisplayHeight + 15) & -16;
++            int tmpWidth = (tmpDisplayWidth + 15) & -16;
+ 
+-            if (video->height * video->width > video->size)
++            if (tmpHeight * tmpWidth > video->size)
+             {
++                // This is just possibly "b/37079296".
++                ALOGE("b/37079296");
+                 status = PV_FAIL;
+                 goto return_point;
+             }
++            video->displayWidth = tmpDisplayWidth;
++            video->width = tmpWidth;
++            video->displayHeight = tmpDisplayHeight;
++            video->height = tmpHeight;
+ 
+             video->nTotalMB = video->width / MB_SIZE * video->height / MB_SIZE;
+ 
+diff --git a/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4enc_api.cpp b/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4enc_api.cpp
+index c2b7c8d87150118c38e91ef26d12259752a53871..7ab8f451e7434574255efca7ebd4d246710c1de4 100644
+--- a/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4enc_api.cpp
++++ b/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4enc_api.cpp
+@@ -773,7 +773,7 @@ OSCL_EXPORT_REF Bool    PVInitVideoEncoder(VideoEncControls *encoderControl, Vid
+             || (size_t)(size + (size >> 1)) > SIZE_MAX / sizeof(PIXEL)) {
+         goto CLEAN_UP;
+     }
+-    video->currVop->yChan = (PIXEL *)M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for currVop Y */
++    video->currVop->allChan = video->currVop->yChan = (PIXEL *)M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for currVop Y */
+     if (video->currVop->yChan == NULL) goto CLEAN_UP;
+     video->currVop->uChan = video->currVop->yChan + size;/* Memory for currVop U */
+     video->currVop->vChan = video->currVop->uChan + (size >> 2);/* Memory for currVop V */
+@@ -791,7 +791,7 @@ OSCL_EXPORT_REF Bool    PVInitVideoEncoder(VideoEncControls *encoderControl, Vid
+ 
+     video->prevBaseVop = (Vop *) M4VENC_MALLOC(sizeof(Vop));         /* Memory for Previous Base Vop */
+     if (video->prevBaseVop == NULL) goto CLEAN_UP;
+-    video->prevBaseVop->yChan = (PIXEL *) M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for prevBaseVop Y */
++    video->prevBaseVop->allChan = video->prevBaseVop->yChan = (PIXEL *) M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for prevBaseVop Y */
+     if (video->prevBaseVop->yChan == NULL) goto CLEAN_UP;
+     video->prevBaseVop->uChan = video->prevBaseVop->yChan + size; /* Memory for prevBaseVop U */
+     video->prevBaseVop->vChan = video->prevBaseVop->uChan + (size >> 2); /* Memory for prevBaseVop V */
+@@ -808,7 +808,7 @@ OSCL_EXPORT_REF Bool    PVInitVideoEncoder(VideoEncControls *encoderControl, Vid
+     {
+         video->nextBaseVop = (Vop *) M4VENC_MALLOC(sizeof(Vop));         /* Memory for Next Base Vop */
+         if (video->nextBaseVop == NULL) goto CLEAN_UP;
+-        video->nextBaseVop->yChan = (PIXEL *) M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for nextBaseVop Y */
++        video->nextBaseVop->allChan = video->nextBaseVop->yChan = (PIXEL *) M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for nextBaseVop Y */
+         if (video->nextBaseVop->yChan == NULL) goto CLEAN_UP;
+         video->nextBaseVop->uChan = video->nextBaseVop->yChan + size; /* Memory for nextBaseVop U */
+         video->nextBaseVop->vChan = video->nextBaseVop->uChan + (size >> 2); /* Memory for nextBaseVop V */
+@@ -825,7 +825,7 @@ OSCL_EXPORT_REF Bool    PVInitVideoEncoder(VideoEncControls *encoderControl, Vid
+     {
+         video->prevEnhanceVop = (Vop *) M4VENC_MALLOC(sizeof(Vop));      /* Memory for Previous Enhancement Vop */
+         if (video->prevEnhanceVop == NULL) goto CLEAN_UP;
+-        video->prevEnhanceVop->yChan = (PIXEL *) M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for Previous Ehancement Y */
++        video->prevEnhanceVop->allChan = video->prevEnhanceVop->yChan = (PIXEL *) M4VENC_MALLOC(sizeof(PIXEL) * (size + (size >> 1))); /* Memory for Previous Ehancement Y */
+         if (video->prevEnhanceVop->yChan == NULL) goto CLEAN_UP;
+         video->prevEnhanceVop->uChan = video->prevEnhanceVop->yChan + size; /* Memory for Previous Enhancement U */
+         video->prevEnhanceVop->vChan = video->prevEnhanceVop->uChan + (size >> 2); /* Memory for Previous Enhancement V */
+@@ -1196,39 +1196,35 @@ OSCL_EXPORT_REF Bool    PVCleanUpVideoEncoder(VideoEncControls *encoderControl)
+ 
+         if (video->currVop)
+         {
+-            if (video->currVop->yChan)
++            if (video->currVop->allChan)
+             {
+-                video->currVop->yChan -= offset;
+-                M4VENC_FREE(video->currVop->yChan);
++                M4VENC_FREE(video->currVop->allChan);
+             }
+             M4VENC_FREE(video->currVop);
+         }
+ 
+         if (video->nextBaseVop)
+         {
+-            if (video->nextBaseVop->yChan)
++            if (video->nextBaseVop->allChan)
+             {
+-                video->nextBaseVop->yChan -= offset;
+-                M4VENC_FREE(video->nextBaseVop->yChan);
++                M4VENC_FREE(video->nextBaseVop->allChan);
+             }
+             M4VENC_FREE(video->nextBaseVop);
+         }
+ 
+         if (video->prevBaseVop)
+         {
+-            if (video->prevBaseVop->yChan)
++            if (video->prevBaseVop->allChan)
+             {
+-                video->prevBaseVop->yChan -= offset;
+-                M4VENC_FREE(video->prevBaseVop->yChan);
++                M4VENC_FREE(video->prevBaseVop->allChan);
+             }
+             M4VENC_FREE(video->prevBaseVop);
+         }
+         if (video->prevEnhanceVop)
+         {
+-            if (video->prevEnhanceVop->yChan)
++            if (video->prevEnhanceVop->allChan)
+             {
+-                video->prevEnhanceVop->yChan -= offset;
+-                M4VENC_FREE(video->prevEnhanceVop->yChan);
++                M4VENC_FREE(video->prevEnhanceVop->allChan);
+             }
+             M4VENC_FREE(video->prevEnhanceVop);
+         }
+diff --git a/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4lib_int.h b/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4lib_int.h
+index 3bc94212bc4081c5a75f4d11fdc303836fd2f595..b05099cce6bc27d08357f97ecd8f67b77611de32 100644
+--- a/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4lib_int.h
++++ b/frameworks/av/media/libstagefright/codecs/m4v_h263/enc/src/mp4lib_int.h
+@@ -39,6 +39,7 @@ typedef struct tagBitstream
+ 
+ typedef struct tagVOP
+ {
++    PIXEL   *allChan;           /* [yuv]Chan point into this buffer */
+     PIXEL   *yChan;             /* The Y component */
+     PIXEL   *uChan;             /* The U component */
+     PIXEL   *vChan;             /* The V component */
+diff --git a/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.cpp b/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.cpp
+index 5ed037ac7721959234034f0c44cef6ae9bebb0c7..7297f40fed1e6e0c93d357fedd6a1ef0de9d91ef 100644
+--- a/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.cpp
++++ b/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.cpp
+@@ -68,6 +68,7 @@ SoftMPEG2::SoftMPEG2(
+             kProfileLevels, ARRAY_SIZE(kProfileLevels),
+             320 /* width */, 240 /* height */, callbacks,
+             appData, component),
++      mCodecCtx(NULL),
+       mMemRecords(NULL),
+       mFlushOutBuffer(NULL),
+       mOmxColorFormat(OMX_COLOR_FormatYUV420Planar),
+@@ -75,25 +76,29 @@ SoftMPEG2::SoftMPEG2(
+       mNewWidth(mWidth),
+       mNewHeight(mHeight),
+       mChangingResolution(false),
++      mSignalledError(false),
+       mStride(mWidth) {
+     initPorts(kNumBuffers, INPUT_BUF_SIZE, kNumBuffers, CODEC_MIME_TYPE);
+ 
+     // If input dump is enabled, then open create an empty file
+     GENERATE_FILE_NAMES();
+     CREATE_DUMP_FILE(mInFile);
+-
+-    CHECK_EQ(initDecoder(), (status_t)OK);
+ }
+ 
+ SoftMPEG2::~SoftMPEG2() {
+-    CHECK_EQ(deInitDecoder(), (status_t)OK);
++    if (OK != deInitDecoder()) {
++        ALOGE("Failed to deinit decoder");
++        notify(OMX_EventError, OMX_ErrorUnsupportedSetting, 0, NULL);
++        mSignalledError = true;
++        return;
++    }
+ }
+ 
+ 
+-static size_t getMinTimestampIdx(OMX_S64 *pNTimeStamp, bool *pIsTimeStampValid) {
++static ssize_t getMinTimestampIdx(OMX_S64 *pNTimeStamp, bool *pIsTimeStampValid) {
+     OMX_S64 minTimeStamp = LLONG_MAX;
+-    int idx = -1;
+-    for (size_t i = 0; i < MAX_TIME_STAMPS; i++) {
++    ssize_t idx = -1;
++    for (ssize_t i = 0; i < MAX_TIME_STAMPS; i++) {
+         if (pIsTimeStampValid[i]) {
+             if (pNTimeStamp[i] < minTimeStamp) {
+                 minTimeStamp = pNTimeStamp[i];
+@@ -204,6 +209,7 @@ status_t SoftMPEG2::resetDecoder() {
+     setNumCores();
+ 
+     mStride = 0;
++    mSignalledError = false;
+ 
+     return OK;
+ }
+@@ -433,6 +439,7 @@ status_t SoftMPEG2::deInitDecoder() {
+ 
+     mInitNeeded = true;
+     mChangingResolution = false;
++    mCodecCtx = NULL;
+ 
+     return OK;
+ }
+@@ -444,10 +451,11 @@ status_t SoftMPEG2::reInitDecoder() {
+ 
+     ret = initDecoder();
+     if (OK != ret) {
+-        ALOGE("Create failure");
++        ALOGE("Failed to initialize decoder");
+         deInitDecoder();
+-        return NO_MEMORY;
++        return ret;
+     }
++    mSignalledError = false;
+     return OK;
+ }
+ 
+@@ -586,10 +594,22 @@ void SoftMPEG2::onPortFlushCompleted(OMX_U32 portIndex) {
+ void SoftMPEG2::onQueueFilled(OMX_U32 portIndex) {
+     UNUSED(portIndex);
+ 
++    if (mSignalledError) {
++        return;
++    }
+     if (mOutputPortSettingsChange != NONE) {
+         return;
+     }
+ 
++    if (NULL == mCodecCtx) {
++        if (OK != initDecoder()) {
++            ALOGE("Failed to initialize decoder");
++            notify(OMX_EventError, OMX_ErrorUnsupportedSetting, 0, NULL);
++            mSignalledError = true;
++            return;
++        }
++    }
++
+     List<BufferInfo *> &inQueue = getPortQueue(kInputPortIndex);
+     List<BufferInfo *> &outQueue = getPortQueue(kOutputPortIndex);
+ 
+@@ -642,7 +662,9 @@ void SoftMPEG2::onQueueFilled(OMX_U32 portIndex) {
+             bool portWillReset = false;
+             handlePortSettingsChange(&portWillReset, mNewWidth, mNewHeight);
+ 
+-            CHECK_EQ(reInitDecoder(), (status_t)OK);
++            if (OK != reInitDecoder()) {
++                ALOGE("Failed to reinitialize decoder");
++            }
+             return;
+         }
+ 
+@@ -715,7 +737,10 @@ void SoftMPEG2::onQueueFilled(OMX_U32 portIndex) {
+                 bool portWillReset = false;
+                 handlePortSettingsChange(&portWillReset, s_dec_op.u4_pic_wd, s_dec_op.u4_pic_ht);
+ 
+-                CHECK_EQ(reInitDecoder(), (status_t)OK);
++                if (OK != reInitDecoder()) {
++                    ALOGE("Failed to reinitialize decoder");
++                    return;
++                }
+ 
+                 if (setDecodeArgs(&s_dec_ip, &s_dec_op, inHeader, outHeader, timeStampIx)) {
+                     ivdec_api_function(mCodecCtx, (void *)&s_dec_ip, (void *)&s_dec_op);
+@@ -768,10 +793,15 @@ void SoftMPEG2::onQueueFilled(OMX_U32 portIndex) {
+             }
+ 
+             if (s_dec_op.u4_output_present) {
+-                size_t timeStampIdx;
++                ssize_t timeStampIdx;
+                 outHeader->nFilledLen = (mWidth * mHeight * 3) / 2;
+ 
+                 timeStampIdx = getMinTimestampIdx(mTimeStamps, mTimeStampsValid);
++                if (timeStampIdx < 0) {
++                    ALOGE("b/62872863, Invalid timestamp index!");
++                    android_errorWriteLog(0x534e4554, "62872863");
++                    return;
++                }
+                 outHeader->nTimeStamp = mTimeStamps[timeStampIdx];
+                 mTimeStampsValid[timeStampIdx] = false;
+ 
+diff --git a/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.h b/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.h
+index 700ef5f36a17b2dc08c29ffdf358c0c6d5fff3b8..1285c5be4a72094878d0c93710f9612f20078a3c 100644
+--- a/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.h
++++ b/frameworks/av/media/libstagefright/codecs/mpeg2dec/SoftMPEG2.h
+@@ -106,6 +106,7 @@ private:
+     // codec. So the codec is switching to decode the new resolution.
+     bool mChangingResolution;
+     bool mFlushNeeded;
++    bool mSignalledError;
+     bool mWaitForI;
+     size_t mStride;
+ 
+diff --git a/frameworks/av/media/libstagefright/foundation/base64.cpp b/frameworks/av/media/libstagefright/foundation/base64.cpp
+index 7da7db9411f5368762bfe49f25c7f48bc2eb560d..cc89064067c88df8c55f96d1c10dcec7e3ffd8c4 100644
+--- a/frameworks/av/media/libstagefright/foundation/base64.cpp
++++ b/frameworks/av/media/libstagefright/foundation/base64.cpp
+@@ -78,8 +78,7 @@ sp<ABuffer> decodeBase64(const AString &s) {
+         accum = (accum << 6) | value;
+ 
+         if (((i + 1) % 4) == 0) {
+-            out[j++] = (accum >> 16);
+-
++            if (j < outLen) { out[j++] = (accum >> 16); }
+             if (j < outLen) { out[j++] = (accum >> 8) & 0xff; }
+             if (j < outLen) { out[j++] = accum & 0xff; }
+ 
+diff --git a/frameworks/av/media/libstagefright/include/OMXNodeInstance.h b/frameworks/av/media/libstagefright/include/OMXNodeInstance.h
+index 94cf15abdd1814ed174a3f854dbd771f912271cd..dd396e8126d6b3a9223a4a82e8acbc0634c9e812 100644
+--- a/frameworks/av/media/libstagefright/include/OMXNodeInstance.h
++++ b/frameworks/av/media/libstagefright/include/OMXNodeInstance.h
+@@ -175,7 +175,7 @@ private:
+     KeyedVector<OMX::buffer_id, OMX_BUFFERHEADERTYPE *> mBufferIDToBufferHeader;
+     KeyedVector<OMX_BUFFERHEADERTYPE *, OMX::buffer_id> mBufferHeaderToBufferID;
+ 
+-    // metadata and secure buffer type tracking
++    // metadata and secure buffer types and graphic buffer mode tracking
+     MetadataBufferType mMetadataType[2];
+     enum SecureBufferType {
+         kSecureBufferTypeUnknown,
+@@ -183,6 +183,7 @@ private:
+         kSecureBufferTypeNativeHandle,
+     };
+     SecureBufferType mSecureBufferType[2];
++    bool mGraphicBufferEnabled[2];
+ 
+     // For debug support
+     char *mName;
+diff --git a/frameworks/av/media/libstagefright/mpeg2ts/ESQueue.cpp b/frameworks/av/media/libstagefright/mpeg2ts/ESQueue.cpp
+index 96ca40509861d1fc262ee5d94e228fb798c54672..7599c13fd7bfe47d32a1e95984ae899f38759b69 100644
+--- a/frameworks/av/media/libstagefright/mpeg2ts/ESQueue.cpp
++++ b/frameworks/av/media/libstagefright/mpeg2ts/ESQueue.cpp
+@@ -716,6 +716,11 @@ sp<ABuffer> ElementaryStreamQueue::dequeueAccessUnitAAC() {
+         bits.skipBits(2);
+ 
+         unsigned aac_frame_length = bits.getBits(13);
++        if (aac_frame_length == 0){
++            ALOGE("b/62673179, Invalid AAC frame length!");
++            android_errorWriteLog(0x534e4554, "62673179");
++            return NULL;
++        }
+ 
+         bits.skipBits(11);  // adts_buffer_fullness
+ 
+diff --git a/frameworks/av/media/libstagefright/omx/Android.mk b/frameworks/av/media/libstagefright/omx/Android.mk
+index e4fbd815c71d419b218958994f3c990fe0d4fbca..8fc788f4bc49117bd5d13ff31ca595df8f747cda 100644
+--- a/frameworks/av/media/libstagefright/omx/Android.mk
++++ b/frameworks/av/media/libstagefright/omx/Android.mk
+@@ -31,6 +31,12 @@ LOCAL_SHARED_LIBRARIES :=               \
+         libstagefright_foundation       \
+         libdl
+ 
++ifneq ($(TARGET_USES_MEDIA_EXTENSIONS),true)
++ifeq ($(TARGET_HAS_LEGACY_CAMERA_HAL1),true)
++LOCAL_CFLAGS += -DCAMCORDER_GRALLOC_SOURCE
++endif
++endif
++
+ LOCAL_MODULE:= libstagefright_omx
+ LOCAL_CFLAGS += -Werror -Wall
+ LOCAL_CLANG := true
+diff --git a/frameworks/av/media/libstagefright/omx/GraphicBufferSource.cpp b/frameworks/av/media/libstagefright/omx/GraphicBufferSource.cpp
+index 0c4056ddd072a49823e9f632ac45f3beb0fba1bd..e1bcd285ba49db4953251438420e9a6907655a83 100644
+--- a/frameworks/av/media/libstagefright/omx/GraphicBufferSource.cpp
++++ b/frameworks/av/media/libstagefright/omx/GraphicBufferSource.cpp
+@@ -177,9 +177,12 @@ GraphicBufferSource::GraphicBufferSource(
+         mIsPersistent = true;
+     }
+     mConsumer->setDefaultBufferSize(bufferWidth, bufferHeight);
+-    // Note that we can't create an sp<...>(this) in a ctor that will not keep a
+-    // reference once the ctor ends, as that would cause the refcount of 'this'
+-    // dropping to 0 at the end of the ctor.  Since all we need is a wp<...>
++}
++
++status_t GraphicBufferSource::init() {
++    // Note that we can't create an sp<...>(this) in a method that will not keep a
++    // reference once the method ends, as that may cause the refcount of 'this'
++    // dropping to 0 at the end of the method.  Since all we need is a wp<...>
+     // that's what we create.
+     wp<BufferQueue::ConsumerListener> listener = static_cast<BufferQueue::ConsumerListener*>(this);
+     sp<IConsumerListener> proxy;
+@@ -190,15 +193,14 @@ GraphicBufferSource::GraphicBufferSource(
+     }
+ 
+     mInitCheck = mConsumer->consumerConnect(proxy, false);
+-    if (mInitCheck != NO_ERROR) {
++    if (mInitCheck == NO_ERROR) {
++        memset(&mColorAspects, 0, sizeof(mColorAspects));
++    } else {
+         ALOGE("Error connecting to BufferQueue: %s (%d)",
+                 strerror(-mInitCheck), mInitCheck);
+-        return;
+     }
+ 
+-    memset(&mColorAspects, 0, sizeof(mColorAspects));
+-
+-    CHECK(mInitCheck == NO_ERROR);
++    return mInitCheck;
+ }
+ 
+ GraphicBufferSource::~GraphicBufferSource() {
+@@ -396,7 +398,7 @@ void GraphicBufferSource::codecBufferEmptied(OMX_BUFFERHEADERTYPE* header, int f
+     int id = codecBuffer.mSlot;
+     sp<Fence> fence = new Fence(fenceFd);
+     if (mBufferSlot[id] != NULL &&
+-        mBufferSlot[id]->handle == codecBuffer.mGraphicBuffer->handle) {
++            mBufferSlot[id]->handle == codecBuffer.mGraphicBuffer->handle) {
+         mBufferUseCount[id]--;
+ 
+         ALOGV("codecBufferEmptied: slot=%d, cbi=%d, useCount=%d, handle=%p",
+@@ -486,6 +488,12 @@ void GraphicBufferSource::suspend(bool suspend) {
+             } else if (err != OK) {
+                 ALOGW("suspend: acquireBuffer returned err=%d", err);
+                 break;
++            } else if (item.mSlot < 0 ||
++                    item.mSlot >= BufferQueue::NUM_BUFFER_SLOTS) {
++                // Invalid buffer index
++                ALOGW("suspend: corrupted buffer index (%d)",
++                        item.mSlot);
++                break;
+             }
+ 
+             ++mNumBufferAcquired;
+@@ -607,6 +615,10 @@ bool GraphicBufferSource::fillCodecBuffer_l() {
+         // now what? fake end-of-stream?
+         ALOGW("fillCodecBuffer_l: acquireBuffer returned err=%d", err);
+         return false;
++    } else if (item.mSlot < 0 || item.mSlot >= BufferQueue::NUM_BUFFER_SLOTS) {
++        // Invalid buffer index
++        ALOGW("fillCodecBuffer_l: corrupted buffer index (%d)", item.mSlot);
++        return false;
+     }
+ 
+     mNumBufferAcquired++;
+@@ -981,8 +993,14 @@ void GraphicBufferSource::onFrameAvailable(const BufferItem& /*item*/) {
+         BufferItem item;
+         status_t err = mConsumer->acquireBuffer(&item, 0);
+         if (err == OK) {
++            if (item.mSlot < 0 ||
++                    item.mSlot >= BufferQueue::NUM_BUFFER_SLOTS) {
++                // Invalid buffer index
++                ALOGW("onFrameAvailable: corrupted buffer index (%d)",
++                        item.mSlot);
++                return;
++            }
+             mNumBufferAcquired++;
+-
+             // If this is the first time we're seeing this buffer, add it to our
+             // slot table.
+             if (item.mGraphicBuffer != NULL) {
+diff --git a/frameworks/av/media/libstagefright/omx/GraphicBufferSource.h b/frameworks/av/media/libstagefright/omx/GraphicBufferSource.h
+index aa4ceb386b199cbcbb5826fafc856a7aa5c20a1c..b3fcd1be66b02f743bc248f5dcef38ba316b7ede 100644
+--- a/frameworks/av/media/libstagefright/omx/GraphicBufferSource.h
++++ b/frameworks/av/media/libstagefright/omx/GraphicBufferSource.h
+@@ -62,11 +62,7 @@ public:
+ 
+     virtual ~GraphicBufferSource();
+ 
+-    // We can't throw an exception if the constructor fails, so we just set
+-    // this and require that the caller test the value.
+-    status_t initCheck() const {
+-        return mInitCheck;
+-    }
++    status_t init();
+ 
+     // Returns the handle to the producer side of the BufferQueue.  Buffers
+     // queued on this will be received by GraphicBufferSource.
+diff --git a/frameworks/av/media/libstagefright/omx/OMXNodeInstance.cpp b/frameworks/av/media/libstagefright/omx/OMXNodeInstance.cpp
+index 43a50ae0c20c3d27e7b0832c70c5e085deca9d3b..65f23e5c905c8b51a76dd82a501bf9f38ef98c57 100644
+--- a/frameworks/av/media/libstagefright/omx/OMXNodeInstance.cpp
++++ b/frameworks/av/media/libstagefright/omx/OMXNodeInstance.cpp
+@@ -226,6 +226,8 @@ OMXNodeInstance::OMXNodeInstance(
+     mMetadataType[1] = kMetadataBufferTypeInvalid;
+     mSecureBufferType[0] = kSecureBufferTypeUnknown;
+     mSecureBufferType[1] = kSecureBufferTypeUnknown;
++    mGraphicBufferEnabled[0] = false;
++    mGraphicBufferEnabled[1] = false;
+     mIsSecure = AString(name).endsWith(".secure");
+ }
+ 
+@@ -351,6 +353,8 @@ status_t OMXNodeInstance::freeNode(OMXMaster *master) {
+             break;
+     }
+ 
++    Mutex::Autolock _l(mLock);
++
+     ALOGV("[%x:%s] calling destroyComponentInstance", mNodeID, mName);
+     OMX_ERRORTYPE err = master->destroyComponentInstance(
+             static_cast<OMX_COMPONENTTYPE *>(mHandle));
+@@ -562,6 +566,12 @@ status_t OMXNodeInstance::enableNativeBuffers(
+             } else if (mSecureBufferType[portIndex] == kSecureBufferTypeUnknown) {
+                 mSecureBufferType[portIndex] = kSecureBufferTypeOpaque;
+             }
++        } else {
++            if (err == OMX_ErrorNone) {
++                mGraphicBufferEnabled[portIndex] = enable;
++            } else if (enable) {
++                mGraphicBufferEnabled[portIndex] = false;
++            }
+         }
+     } else {
+         CLOG_ERROR_IF(enable, getExtensionIndex, err, "%s", name);
+@@ -792,10 +802,27 @@ status_t OMXNodeInstance::useBuffer(
+         return BAD_VALUE;
+     }
+ 
++    if (!mSailed) {
++        ALOGE("b/35467458");
++        android_errorWriteLog(0x534e4554, "35467458");
++        return BAD_VALUE;
++    }
++
++    if (mMetadataType[portIndex] == kMetadataBufferTypeInvalid
++            && mGraphicBufferEnabled[portIndex]) {
++        ALOGE("b/62948670");
++        android_errorWriteLog(0x534e4554, "62948670");
++        return INVALID_OPERATION;
++    }
++
+     // metadata buffers are not connected cross process
+     // use a backup buffer instead of the actual buffer
+     BufferMeta *buffer_meta;
++#ifdef CAMCORDER_GRALLOC_SOURCE
++    bool useBackup = false;
++#else
+     bool useBackup = mMetadataType[portIndex] != kMetadataBufferTypeInvalid;
++#endif
+     OMX_U8 *data = static_cast<OMX_U8 *>(params->pointer());
+     // allocate backup buffer
+     if (useBackup) {
+@@ -910,6 +937,13 @@ status_t OMXNodeInstance::useGraphicBuffer(
+         return BAD_VALUE;
+     }
+     Mutex::Autolock autoLock(mLock);
++    if (!mGraphicBufferEnabled[portIndex]
++            || mMetadataType[portIndex] != kMetadataBufferTypeInvalid) {
++        // Report error if this is not in graphic buffer mode.
++        ALOGE("b/62948670");
++        android_errorWriteLog(0x534e4554, "62948670");
++        return INVALID_OPERATION;
++    }
+ 
+     // See if the newer version of the extension is present.
+     OMX_INDEXTYPE index;
+@@ -1124,7 +1158,7 @@ status_t OMXNodeInstance::createGraphicBufferSource(
+             usageBits,
+             bufferConsumer);
+ 
+-    if ((err = bufferSource->initCheck()) != OK) {
++    if ((err = bufferSource->init()) != OK) {
+         return err;
+     }
+     setGraphicBufferSource(bufferSource);
+@@ -1223,6 +1257,18 @@ status_t OMXNodeInstance::allocateSecureBuffer(
+ 
+     Mutex::Autolock autoLock(mLock);
+ 
++    if (!mSailed) {
++        ALOGE("b/35467458");
++        android_errorWriteLog(0x534e4554, "35467458");
++        return BAD_VALUE;
++    }
++
++    if (mSecureBufferType[portIndex] == kSecureBufferTypeUnknown) {
++        ALOGE("b/63522818");
++        android_errorWriteLog(0x534e4554, "63522818");
++        return ERROR_UNSUPPORTED;
++    }
++
+     BufferMeta *buffer_meta = new BufferMeta(size, portIndex);
+ 
+     OMX_BUFFERHEADERTYPE *header;
+@@ -1278,8 +1324,24 @@ status_t OMXNodeInstance::allocateBufferWithBackup(
+         return BAD_VALUE;
+     }
+ 
++    if (!mSailed) {
++        ALOGE("b/35467458");
++        android_errorWriteLog(0x534e4554, "35467458");
++        return BAD_VALUE;
++    }
++
++    if (mSecureBufferType[portIndex] != kSecureBufferTypeUnknown) {
++        ALOGE("b/63522818");
++        android_errorWriteLog(0x534e4554, "63522818");
++        return ERROR_UNSUPPORTED;
++    }
++
+     // metadata buffers are not connected cross process; only copy if not meta
++#ifdef CAMCORDER_GRALLOC_SOURCE
++    bool copy = true;
++#else
+     bool copy = mMetadataType[portIndex] == kMetadataBufferTypeInvalid;
++#endif
+ 
+     BufferMeta *buffer_meta = new BufferMeta(
+             params, portIndex,
+@@ -1397,10 +1459,30 @@ status_t OMXNodeInstance::emptyBuffer(
+     BufferMeta *buffer_meta =
+         static_cast<BufferMeta *>(header->pAppPrivate);
+ 
++#ifndef CAMCORDER_GRALLOC_SOURCE
+     // set up proper filled length if component is configured for gralloc metadata mode
+     // ignore rangeOffset in this case (as client may be assuming ANW meta buffers).
+     if (mMetadataType[kPortIndexInput] == kMetadataBufferTypeGrallocSource) {
+         header->nFilledLen = rangeLength ? sizeof(VideoGrallocMetadata) : 0;
++#else
++    sp<ABuffer> backup = buffer_meta->getBuffer(header, true /* backup */, false /* limit */);
++    sp<ABuffer> codec = buffer_meta->getBuffer(header, false /* backup */, false /* limit */);
++
++    // convert incoming ANW meta buffers if component is configured for gralloc metadata mode
++    // ignore rangeOffset in this case
++    if (mMetadataType[kPortIndexInput] == kMetadataBufferTypeGrallocSource
++            && backup->capacity() >= sizeof(VideoNativeMetadata)
++            && codec->capacity() >= sizeof(VideoGrallocMetadata)
++            && ((VideoNativeMetadata *)backup->base())->eType
++                    == kMetadataBufferTypeANWBuffer) {
++        VideoNativeMetadata &backupMeta = *(VideoNativeMetadata *)backup->base();
++        VideoGrallocMetadata &codecMeta = *(VideoGrallocMetadata *)codec->base();
++        CLOG_BUFFER(emptyBuffer, "converting ANWB %p to handle %p",
++                backupMeta.pBuffer, backupMeta.pBuffer->handle);
++        codecMeta.pHandle = backupMeta.pBuffer != NULL ? backupMeta.pBuffer->handle : NULL;
++        codecMeta.eType = kMetadataBufferTypeGrallocSource;
++        header->nFilledLen = rangeLength ? sizeof(codecMeta) : 0;
++#endif
+         header->nOffset = 0;
+     } else {
+         // rangeLength and rangeOffset must be a subset of the allocated data in the buffer.
+@@ -1719,6 +1801,13 @@ bool OMXNodeInstance::handleMessage(omx_message &msg) {
+         BufferMeta *buffer_meta =
+             static_cast<BufferMeta *>(buffer->pAppPrivate);
+ 
++        if (buffer->nAllocLen == 0 && buffer->nFilledLen != 0) {
++            ALOGV("handleMessage: buffer->nOffset, buffer->nFilledLen, buffer->nAllocLen %d %d %d",
++                buffer->nOffset, buffer->nFilledLen, buffer->nAllocLen);
++            memmove(&buffer->nAllocLen, &buffer->nFilledLen, sizeof(OMX_U32));
++            ALOGV("handleMessage: Fix up buffer->nAllocLen %d", buffer->nAllocLen);
++        }
++
+         if (buffer->nOffset + buffer->nFilledLen < buffer->nOffset
+                 || buffer->nOffset + buffer->nFilledLen > buffer->nAllocLen) {
+             CLOG_ERROR(onFillBufferDone, OMX_ErrorBadParameter,
+diff --git a/frameworks/av/media/libstagefright/omx/SimpleSoftOMXComponent.cpp b/frameworks/av/media/libstagefright/omx/SimpleSoftOMXComponent.cpp
+index 7c975f7b5ac78fb6aef22ca146002bac60d7e89e..76cbbc45d0c26fd5093b98b7666a5ca739bcc2be 100644
+--- a/frameworks/av/media/libstagefright/omx/SimpleSoftOMXComponent.cpp
++++ b/frameworks/av/media/libstagefright/omx/SimpleSoftOMXComponent.cpp
+@@ -199,6 +199,13 @@ OMX_ERRORTYPE SimpleSoftOMXComponent::useBuffer(
+     Mutex::Autolock autoLock(mLock);
+     CHECK_LT(portIndex, mPorts.size());
+ 
++    PortInfo *port = &mPorts.editItemAt(portIndex);
++    if (size < port->mDef.nBufferSize) {
++        ALOGE("b/63522430, Buffer size is too small.");
++        android_errorWriteLog(0x534e4554, "63522430");
++        return OMX_ErrorBadParameter;
++    }
++
+     *header = new OMX_BUFFERHEADERTYPE;
+     (*header)->nSize = sizeof(OMX_BUFFERHEADERTYPE);
+     (*header)->nVersion.s.nVersionMajor = 1;
+@@ -221,8 +228,6 @@ OMX_ERRORTYPE SimpleSoftOMXComponent::useBuffer(
+     (*header)->nOutputPortIndex = portIndex;
+     (*header)->nInputPortIndex = portIndex;
+ 
+-    PortInfo *port = &mPorts.editItemAt(portIndex);
+-
+     CHECK(mState == OMX_StateLoaded || port->mDef.bEnabled == OMX_FALSE);
+ 
+     CHECK_LT(port->mBuffers.size(), port->mDef.nBufferCountActual);
+diff --git a/frameworks/av/media/libstagefright/omx/tests/OMXHarness.cpp b/frameworks/av/media/libstagefright/omx/tests/OMXHarness.cpp
+index 50bb0dee5b87bb075b9a0f61ce0c3973a24eec25..4ee47520c806ddc5b6089345948c3e83a8ab082c 100644
+--- a/frameworks/av/media/libstagefright/omx/tests/OMXHarness.cpp
++++ b/frameworks/av/media/libstagefright/omx/tests/OMXHarness.cpp
+@@ -28,6 +28,7 @@
+ #include <binder/MemoryDealer.h>
+ #include <media/IMediaHTTPService.h>
+ #include <media/IMediaCodecService.h>
++#include <media/IMediaPlayerService.h>
+ #include <media/stagefright/foundation/ADebug.h>
+ #include <media/stagefright/foundation/ALooper.h>
+ #include <media/stagefright/DataSource.h>
+@@ -57,9 +58,14 @@ status_t Harness::initCheck() const {
+ 
+ status_t Harness::initOMX() {
+     sp<IServiceManager> sm = defaultServiceManager();
+-    sp<IBinder> binder = sm->getService(String16("media.codec"));
+-    sp<IMediaCodecService> service = interface_cast<IMediaCodecService>(binder);
+-    mOMX = service->getOMX();
++    // sp<IBinder> binder = sm->getService(String16("media.codec"));
++    // sp<IMediaCodecService> service = interface_cast<IMediaCodecService>(binder);
++    // mOMX = service->getOMX();
++
++    sp<IBinder> playerbinder = sm->getService(String16("media.player"));
++    sp<IMediaPlayerService> mediaservice = interface_cast<IMediaPlayerService>(playerbinder);
++    mOMX = mediaservice->getOMX();
++
+ 
+     return mOMX != 0 ? OK : NO_INIT;
+ }
+diff --git a/frameworks/av/media/mediaserver/Android.mk b/frameworks/av/media/mediaserver/Android.mk
+index 1738df80dc567d51cc9eedbccf697c3207ddb6bd..c2b9c1f95938e6372d87eda861475d2d5be36948 100644
+--- a/frameworks/av/media/mediaserver/Android.mk
++++ b/frameworks/av/media/mediaserver/Android.mk
+@@ -42,4 +42,8 @@ LOCAL_INIT_RC := mediaserver.rc
+ 
+ LOCAL_CFLAGS := -Werror -Wall
+ 
++ifeq ($(TARGET_HAS_LEGACY_CAMERA_HAL1),true)
++    LOCAL_CFLAGS += -DNO_CAMERA_SERVER
++endif
++
+ include $(BUILD_EXECUTABLE)
+diff --git a/frameworks/av/media/mediaserver/main_mediaserver.cpp b/frameworks/av/media/mediaserver/main_mediaserver.cpp
+index ecddc48272800fc9caeb9ac19c2e7880c73e92d4..0abe6ac9590be1315827da983a2ff79590c36503 100644
+--- a/frameworks/av/media/mediaserver/main_mediaserver.cpp
++++ b/frameworks/av/media/mediaserver/main_mediaserver.cpp
+@@ -25,6 +25,9 @@
+ #include "RegisterExtensions.h"
+ 
+ // from LOCAL_C_INCLUDES
++#ifdef NO_CAMERA_SERVER
++#include "CameraService.h"
++#endif
+ #include "IcuUtils.h"
+ #include "MediaPlayerService.h"
+ #include "ResourceManagerService.h"
+@@ -41,6 +44,9 @@ int main(int argc __unused, char **argv __unused)
+     InitializeIcuOrDie();
+     MediaPlayerService::instantiate();
+     ResourceManagerService::instantiate();
++#ifdef NO_CAMERA_SERVER
++    CameraService::instantiate();
++#endif
+     registerExtensions();
+     ProcessState::self()->startThreadPool();
+     IPCThreadState::self()->joinThreadPool();
+diff --git a/frameworks/av/services/audioflinger/Effects.cpp b/frameworks/av/services/audioflinger/Effects.cpp
+index f908d6df3a127dd77c69ff4224436ce439a0d446..b58868598d073ba13f6f824056e60c7588b84abe 100644
+--- a/frameworks/av/services/audioflinger/Effects.cpp
++++ b/frameworks/av/services/audioflinger/Effects.cpp
+@@ -1309,6 +1309,24 @@ status_t AudioFlinger::EffectHandle::command(uint32_t cmdCode,
+     ALOGVV("command(), cmdCode: %d, mHasControl: %d, mEffect: %p",
+             cmdCode, mHasControl, mEffect.unsafe_get());
+ 
++    // reject commands reserved for internal use by audio framework if coming from outside
++    // of audioserver
++    switch(cmdCode) {
++        case EFFECT_CMD_ENABLE:
++        case EFFECT_CMD_DISABLE:
++        case EFFECT_CMD_SET_PARAM:
++        case EFFECT_CMD_SET_PARAM_DEFERRED:
++        case EFFECT_CMD_SET_PARAM_COMMIT:
++        case EFFECT_CMD_GET_PARAM:
++            break;
++        default:
++            if (cmdCode >= EFFECT_CMD_FIRST_PROPRIETARY) {
++                break;
++            }
++            android_errorWriteLog(0x534e4554, "62019992");
++            return BAD_VALUE;
++    }
++
+     if (cmdCode == EFFECT_CMD_ENABLE) {
+         if (*replySize < sizeof(int)) {
+             android_errorWriteLog(0x534e4554, "32095713");
+diff --git a/frameworks/av/services/audioflinger/Tracks.cpp b/frameworks/av/services/audioflinger/Tracks.cpp
+index f18b88d7247abc5f16339b8c3e7fdb1c6733f205..a3f3ea5cf681707fa80a44c855e5dcb295ea4fea 100644
+--- a/frameworks/av/services/audioflinger/Tracks.cpp
++++ b/frameworks/av/services/audioflinger/Tracks.cpp
+@@ -141,9 +141,11 @@ AudioFlinger::ThreadBase::TrackBase::TrackBase(
+             return;
+         }
+     } else {
+-        // this syntax avoids calling the audio_track_cblk_t constructor twice
+-        mCblk = (audio_track_cblk_t *) new uint8_t[size];
+-        // assume mCblk != NULL
++        mCblk = (audio_track_cblk_t *) malloc(size);
++        if (mCblk == NULL) {
++            ALOGE("not enough memory for AudioTrack size=%zu", size);
++            return;
++        }
+     }
+ 
+     // construct the shared structure in-place.
+@@ -235,10 +237,9 @@ AudioFlinger::ThreadBase::TrackBase::~TrackBase()
+     // delete the proxy before deleting the shared memory it refers to, to avoid dangling reference
+     delete mServerProxy;
+     if (mCblk != NULL) {
++        mCblk->~audio_track_cblk_t();   // destroy our shared-structure.
+         if (mClient == 0) {
+-            delete mCblk;
+-        } else {
+-            mCblk->~audio_track_cblk_t();   // destroy our shared-structure.
++            free(mCblk);
+         }
+     }
+     mCblkMemory.clear();    // free the shared memory before releasing the heap it belongs to
+@@ -398,6 +399,21 @@ AudioFlinger::PlaybackThread::Track::Track(
+         mAudioTrackServerProxy = new AudioTrackServerProxy(mCblk, mBuffer, frameCount,
+                 mFrameSize, !isExternalTrack(), sampleRate);
+     } else {
++        // Is the shared buffer of sufficient size?
++        // (frameCount * mFrameSize) is <= SIZE_MAX, checked in TrackBase.
++        if (sharedBuffer->size() < frameCount * mFrameSize) {
++            // Workaround: clear out mCblk to indicate track hasn't been properly created.
++            mCblk->~audio_track_cblk_t();   // destroy our shared-structure.
++            if (mClient == 0) {
++                free(mCblk);
++            }
++            mCblk = NULL;
++
++            mSharedBuffer.clear(); // release shared buffer early
++            android_errorWriteLog(0x534e4554, "38340117");
++            return;
++        }
++
+         mAudioTrackServerProxy = new StaticAudioTrackServerProxy(mCblk, mBuffer, frameCount,
+                 mFrameSize);
+     }
+diff --git a/frameworks/av/services/audiopolicy/Android.mk b/frameworks/av/services/audiopolicy/Android.mk
+index c8e51489e210e6dffe83ee889e6d50ab0651cc85..3767f23b48a657437778e3fa7a9d467c66bb2d70 100644
+--- a/frameworks/av/services/audiopolicy/Android.mk
++++ b/frameworks/av/services/audiopolicy/Android.mk
+@@ -41,6 +41,10 @@ LOCAL_SHARED_LIBRARIES += \
+     libaudiopolicymanager
+ endif
+ 
++ifeq ($(BOARD_HAVE_PRE_KITKAT_AUDIO_POLICY_BLOB),true)
++    LOCAL_CFLAGS += -DHAVE_PRE_KITKAT_AUDIO_POLICY_BLOB
++endif
++
+ LOCAL_STATIC_LIBRARIES := \
+     libmedia_helper \
+     libaudiopolicycomponents
+diff --git a/frameworks/av/services/audiopolicy/service/AudioPolicyClientImplLegacy.cpp b/frameworks/av/services/audiopolicy/service/AudioPolicyClientImplLegacy.cpp
+index 151d066f2166c46109d53da1f96cd6d200b39dbe..72af7a65f50b71323a32043e6a75f55be62ead54 100644
+--- a/frameworks/av/services/audiopolicy/service/AudioPolicyClientImplLegacy.cpp
++++ b/frameworks/av/services/audiopolicy/service/AudioPolicyClientImplLegacy.cpp
+@@ -125,8 +125,13 @@ audio_io_handle_t aps_open_output_on_module(void *service __unused,
+                                                    audio_output_flags_t flags,
+                                                    const audio_offload_info_t *offloadInfo)
+ {
++#ifdef HAVE_PRE_KITKAT_AUDIO_POLICY_BLOB
++    return open_output(module, pDevices, pSamplingRate, pFormat, pChannelMask,
++                          pLatencyMs, flags, NULL);
++#else
+     return open_output(module, pDevices, pSamplingRate, pFormat, pChannelMask,
+                           pLatencyMs, flags, offloadInfo);
++#endif
+ }
+ 
+ audio_io_handle_t aps_open_dup_output(void *service __unused,
+diff --git a/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp b/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+index a75e3ddcc0d4a2b28de192b09f980596ab6bf352..a41ed958b334bcb588c2a389c010281f5bfbd10e 100644
+--- a/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
++++ b/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+@@ -665,6 +665,7 @@ status_t AudioPolicyService::acquireSoundTriggerSession(audio_session_t *session
+                                        audio_io_handle_t *ioHandle,
+                                        audio_devices_t *device)
+ {
++    Mutex::Autolock _l(mLock);
+     if (mAudioPolicyManager == NULL) {
+         return NO_INIT;
+     }
+@@ -674,6 +675,7 @@ status_t AudioPolicyService::acquireSoundTriggerSession(audio_session_t *session
+ 
+ status_t AudioPolicyService::releaseSoundTriggerSession(audio_session_t session)
+ {
++    Mutex::Autolock _l(mLock);
+     if (mAudioPolicyManager == NULL) {
+         return NO_INIT;
+     }
+diff --git a/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImplLegacy.cpp b/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImplLegacy.cpp
+index 7c9315d5502186c25011bcb29094818132aa359a..f3779571fe2399b608945d46bbf7efb1fbd23b41 100644
+--- a/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImplLegacy.cpp
++++ b/frameworks/av/services/audiopolicy/service/AudioPolicyInterfaceImplLegacy.cpp
+@@ -511,6 +511,9 @@ status_t AudioPolicyService::queryDefaultPreProcessing(audio_session_t audioSess
+ 
+ bool AudioPolicyService::isOffloadSupported(const audio_offload_info_t& info)
+ {
++#if HAVE_PRE_KITKAT_AUDIO_POLICY_BLOB
++    return false;
++#endif
+     if (mpAudioPolicy == NULL) {
+         ALOGV("mpAudioPolicy == NULL");
+         return false;
+diff --git a/frameworks/av/services/camera/libcameraservice/Android.mk b/frameworks/av/services/camera/libcameraservice/Android.mk
+index 8d7f71cef9c3ebf33dc14503c24d7837f561fb4b..d98ad470e0d0d6e8f1da69b257c6591611e1a783 100644
+--- a/frameworks/av/services/camera/libcameraservice/Android.mk
++++ b/frameworks/av/services/camera/libcameraservice/Android.mk
+@@ -80,6 +80,10 @@ LOCAL_EXPORT_C_INCLUDE_DIRS := \
+ 
+ LOCAL_CFLAGS += -Wall -Wextra -Werror
+ 
++ifeq ($(TARGET_HAS_LEGACY_CAMERA_HAL1),true)
++    LOCAL_CFLAGS += -DNO_CAMERA_SERVER
++endif
++
+ LOCAL_MODULE:= libcameraservice
+ 
+ include $(BUILD_SHARED_LIBRARY)
+diff --git a/frameworks/av/services/camera/libcameraservice/CameraService.cpp b/frameworks/av/services/camera/libcameraservice/CameraService.cpp
+index 6124fedde299e3e9112a56c7c59f479e6abb888b..353541dada3b4817bc49481b35b3c2552f96a3c7 100644
+--- a/frameworks/av/services/camera/libcameraservice/CameraService.cpp
++++ b/frameworks/av/services/camera/libcameraservice/CameraService.cpp
+@@ -831,7 +831,11 @@ String8 CameraService::toString(std::set<userid_t> intSet) {
+ Status CameraService::initializeShimMetadata(int cameraId) {
+     int uid = getCallingUid();
+ 
++#ifdef NO_CAMERA_SERVER
++    String16 internalPackageName("media");
++#else
+     String16 internalPackageName("cameraserver");
++#endif
+     String8 id = String8::format("%d", cameraId);
+     Status ret = Status::ok();
+     sp<Client> tmp = nullptr;
+@@ -912,8 +916,10 @@ Status CameraService::getLegacyParametersLazy(int cameraId,
+ static bool isTrustedCallingUid(uid_t uid) {
+     switch (uid) {
+         case AID_MEDIA:        // mediaserver
+-        case AID_CAMERASERVER: // cameraserver
+         case AID_RADIO:        // telephony
++#ifndef NO_CAMERA_SERVER
++        case AID_CAMERASERVER: // cameraserver
++#endif
+             return true;
+         default:
+             return false;
+diff --git a/frameworks/av/services/mediadrm/main_mediadrmserver.cpp b/frameworks/av/services/mediadrm/main_mediadrmserver.cpp
+index b767b8c6babd5c7821145556ecb6a9c01d76739b..38f89fb4b581c55e73849b09cdc0a86e85690170 100644
+--- a/frameworks/av/services/mediadrm/main_mediadrmserver.cpp
++++ b/frameworks/av/services/mediadrm/main_mediadrmserver.cpp
+@@ -18,6 +18,7 @@
+ #define LOG_TAG "mediaserver"
+ //#define LOG_NDEBUG 0
+ 
++#include <dlfcn.h>
+ #include <fcntl.h>
+ #include <sys/prctl.h>
+ #include <sys/wait.h>
+@@ -30,8 +31,14 @@
+ 
+ using namespace android;
+ 
++#define LIBJAUNT "/system/lib/libjaunt.so"
++
+ int main()
+ {
++	if(access(LIBJAUNT, F_OK) != -1) {
++	    dlopen(LIBJAUNT, RTLD_NOW | RTLD_LOCAL);
++	}
++
+     signal(SIGPIPE, SIG_IGN);
+ 
+     sp<ProcessState> proc(ProcessState::self());
+diff --git a/frameworks/av/services/soundtrigger/SoundTriggerHwService.cpp b/frameworks/av/services/soundtrigger/SoundTriggerHwService.cpp
+index eebc487053e1d8065e00a97096216177b6763003..c6dcd0125407bed4af47045db18e5195c488256f 100644
+--- a/frameworks/av/services/soundtrigger/SoundTriggerHwService.cpp
++++ b/frameworks/av/services/soundtrigger/SoundTriggerHwService.cpp
+@@ -505,6 +505,8 @@ void SoundTriggerHwService::Module::detach() {
+     if (!captureHotwordAllowed()) {
+         return;
+     }
++    Vector<audio_session_t> releasedSessions;
++
+     {
+         AutoMutex lock(mLock);
+         for (size_t i = 0; i < mModels.size(); i++) {
+@@ -514,9 +516,16 @@ void SoundTriggerHwService::Module::detach() {
+                 mHwDevice->stop_recognition(mHwDevice, model->mHandle);
+             }
+             mHwDevice->unload_sound_model(mHwDevice, model->mHandle);
++            releasedSessions.add(model->mCaptureSession);
+         }
+         mModels.clear();
+     }
++
++    for (size_t i = 0; i < releasedSessions.size(); i++) {
++        // do not call AudioSystem methods with mLock held
++        AudioSystem::releaseSoundTriggerSession(releasedSessions[i]);
++    }
++
+     if (mClient != 0) {
+         IInterface::asBinder(mClient)->unlinkToDeath(this);
+     }
+@@ -558,33 +567,43 @@ status_t SoundTriggerHwService::Module::loadSoundModel(const sp<IMemory>& modelM
+         return BAD_VALUE;
+     }
+ 
+-    AutoMutex lock(mLock);
+-
+-    if (mModels.size() >= mDescriptor.properties.max_sound_models) {
+-        ALOGW("loadSoundModel(): Not loading, max number of models (%d) would be exceeded",
+-              mDescriptor.properties.max_sound_models);
+-        return INVALID_OPERATION;
+-    }
+-
+-    status_t status = mHwDevice->load_sound_model(mHwDevice, sound_model,
+-                                                  SoundTriggerHwService::soundModelCallback,
+-                                                  this, handle);
+-
+-    if (status != NO_ERROR) {
+-        return status;
+-    }
+     audio_session_t session;
+     audio_io_handle_t ioHandle;
+     audio_devices_t device;
+-
+-    status = AudioSystem::acquireSoundTriggerSession(&session, &ioHandle, &device);
++    // do not call AudioSystem methods with mLock held
++    status_t status = AudioSystem::acquireSoundTriggerSession(&session, &ioHandle, &device);
+     if (status != NO_ERROR) {
+         return status;
+     }
+ 
+-    sp<Model> model = new Model(*handle, session, ioHandle, device, sound_model->type);
+-    mModels.replaceValueFor(*handle, model);
++    {
++        AutoMutex lock(mLock);
++
++        if (mModels.size() >= mDescriptor.properties.max_sound_models) {
++            ALOGW("loadSoundModel(): Not loading, max number of models (%d) would be exceeded",
++                  mDescriptor.properties.max_sound_models);
++            status = INVALID_OPERATION;
++            goto exit;
++        }
++
++        status_t status = mHwDevice->load_sound_model(mHwDevice,
++                                                      sound_model,
++                                                      SoundTriggerHwService::soundModelCallback,
++                                                      this,
++                                                      handle);
++        if (status != NO_ERROR) {
++            goto exit;
++        }
+ 
++        sp<Model> model = new Model(*handle, session, ioHandle, device, sound_model->type);
++        mModels.replaceValueFor(*handle, model);
++    }
++
++exit:
++    if (status != NO_ERROR) {
++        // do not call AudioSystem methods with mLock held
++        AudioSystem::releaseSoundTriggerSession(session);
++    }
+     return status;
+ }
+ 
+@@ -594,25 +613,26 @@ status_t SoundTriggerHwService::Module::unloadSoundModel(sound_model_handle_t ha
+     if (!captureHotwordAllowed()) {
+         return PERMISSION_DENIED;
+     }
++    status_t status;
++    audio_session_t session;
+ 
+-    AutoMutex lock(mLock);
+-    return unloadSoundModel_l(handle);
+-}
+-
+-status_t SoundTriggerHwService::Module::unloadSoundModel_l(sound_model_handle_t handle)
+-{
+-    ssize_t index = mModels.indexOfKey(handle);
+-    if (index < 0) {
+-        return BAD_VALUE;
+-    }
+-    sp<Model> model = mModels.valueAt(index);
+-    mModels.removeItem(handle);
+-    if (model->mState == Model::STATE_ACTIVE) {
+-        mHwDevice->stop_recognition(mHwDevice, model->mHandle);
+-        model->mState = Model::STATE_IDLE;
+-    }
+-    AudioSystem::releaseSoundTriggerSession(model->mCaptureSession);
+-    return mHwDevice->unload_sound_model(mHwDevice, handle);
++    {
++      AutoMutex lock(mLock);
++      ssize_t index = mModels.indexOfKey(handle);
++      if (index < 0) {
++          return BAD_VALUE;
++      }
++      sp<Model> model = mModels.valueAt(index);
++      mModels.removeItem(handle);
++      if (model->mState == Model::STATE_ACTIVE) {
++          mHwDevice->stop_recognition(mHwDevice, model->mHandle);
++          model->mState = Model::STATE_IDLE;
++      }
++      status = mHwDevice->unload_sound_model(mHwDevice, handle);
++      session = model->mCaptureSession;
++    }
++    AudioSystem::releaseSoundTriggerSession(session);
++    return status;
+ }
+ 
+ status_t SoundTriggerHwService::Module::startRecognition(sound_model_handle_t handle,
+diff --git a/frameworks/av/services/soundtrigger/SoundTriggerHwService.h b/frameworks/av/services/soundtrigger/SoundTriggerHwService.h
+index 2619a5fb492c394e019f1277ee954874f445d7a7..d05dacdb7f2a451a7d8979cc8b7f7f54d04c5a89 100644
+--- a/frameworks/av/services/soundtrigger/SoundTriggerHwService.h
++++ b/frameworks/av/services/soundtrigger/SoundTriggerHwService.h
+@@ -141,9 +141,6 @@ public:
+ 
+     private:
+ 
+-       status_t unloadSoundModel_l(sound_model_handle_t handle);
+-
+-
+         Mutex                                  mLock;
+         wp<SoundTriggerHwService>              mService;
+         struct sound_trigger_hw_device*        mHwDevice;

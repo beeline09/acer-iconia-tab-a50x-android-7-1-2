@@ -1,0 +1,104 @@
+diff --git a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiNative.java b/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiNative.java
+index 13876f32456168b410d99a9b7e506f2ebf3cc5b7..db6f7dabffe109c6236ec71426e2605b4d1c9fb5 100644
+--- a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiNative.java
++++ b/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiNative.java
+@@ -1538,6 +1538,8 @@ public class WifiNative {
+         }
+     }
+ 
++    public native static boolean setMode(int mode);
++
+     /* WIFI HAL support */
+ 
+     // HAL command ids
+diff --git a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiServiceImpl.java b/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiServiceImpl.java
+index ae42db0de9ba3906dfcb02b70fde424bd08d6986..fd87ed5a074e77c55e9db0882b92c932491b502c 100644
+--- a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiServiceImpl.java
++++ b/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiServiceImpl.java
+@@ -1786,6 +1786,11 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+         return mWifiStateMachine.getEnableAutoJoinWhenAssociated();
+     }
+ 
++    public void stopWifiDriver() {
++        enforceAccessPermission();
++        mWifiStateMachine.setDriverStart(false);
++    }
++
+     /* Return the Wifi Connection statistics object */
+     public WifiConnectionStatistics getConnectionStatistics() {
+         enforceAccessPermission();
+diff --git a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiStateMachine.java b/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiStateMachine.java
+index 89aabcf3e108cbf5d465dafd4cf5b64d00c57578..f3db40ff3f4fd19c2383f239cc17a54c753cf529 100644
+--- a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiStateMachine.java
++++ b/frameworks/opt/net/wifi/service/java/com/android/server/wifi/WifiStateMachine.java
+@@ -1740,6 +1740,7 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+      */
+     public void setSupplicantRunning(boolean enable) {
+         if (enable) {
++            WifiNative.setMode(0);
+             sendMessage(CMD_START_SUPPLICANT);
+         } else {
+             sendMessage(CMD_STOP_SUPPLICANT);
+@@ -1751,6 +1752,7 @@ public class WifiStateMachine extends StateMachine implements WifiNative.WifiRss
+      */
+     public void setHostApRunning(WifiConfiguration wifiConfig, boolean enable) {
+         if (enable) {
++            WifiNative.setMode(1);
+             sendMessage(CMD_START_AP, wifiConfig);
+         } else {
+             sendMessage(CMD_STOP_AP);
+diff --git a/frameworks/opt/net/wifi/service/jni/com_android_server_wifi_WifiNative.cpp b/frameworks/opt/net/wifi/service/jni/com_android_server_wifi_WifiNative.cpp
+index ad7d464aee8b21bd1e40abe65944265f5542102e..6f47799a82dbe454d2fad555d1ec0a52269136cf 100644
+--- a/frameworks/opt/net/wifi/service/jni/com_android_server_wifi_WifiNative.cpp
++++ b/frameworks/opt/net/wifi/service/jni/com_android_server_wifi_WifiNative.cpp
+@@ -49,6 +49,7 @@ extern "C"
+ jint Java_com_android_server_wifi_WifiNative_registerNanNatives(JNIEnv* env, jclass clazz);
+ 
+ static jint DBG = false;
++constexpr int SAFE_NET_LOG_ID = 0x534e4554;
+ 
+ //Please put all HAL function call here and call from the function table instead of directly call
+ wifi_hal_fn hal_fn;
+@@ -107,6 +108,11 @@ static jstring doStringCommand(JNIEnv* env, jstring javaCommand) {
+     return env->NewStringUTF(reply);
+ }
+ 
++static jboolean android_net_wifi_setMode(JNIEnv* env, jobject, jint type)
++{
++    return (jboolean)(::wifi_set_mode(type) == 0);
++}
++
+ static jboolean android_net_wifi_isDriverLoaded(JNIEnv* env, jclass)
+ {
+     return (::is_wifi_driver_loaded() == 1);
+@@ -790,7 +796,7 @@ static jboolean android_net_wifi_setHotlist(
+     if (params.num_bssid >
+             static_cast<int>(sizeof(params.ap) / sizeof(params.ap[0]))) {
+         ALOGE("setHotlist array length is too long");
+-        android_errorWriteLog(0x534e4554, "31856351");
++        android_errorWriteLog(SAFE_NET_LOG_ID, "31856351");
+         return false;
+     }
+ 
+@@ -909,7 +915,12 @@ static jboolean android_net_wifi_trackSignificantWifiChange(
+         ALOGE("BssidInfo array length was 0");
+         return false;
+     }
+-
++    if (params.num_bssid >
++        static_cast<int>(sizeof(params.ap) / sizeof(params.ap[0]))) {
++        ALOGE("trackSignificantWifiChange array length is too long");
++        android_errorWriteLog(SAFE_NET_LOG_ID, "37775935");
++        return false;
++    }
+     ALOGD("Initialized common fields %d, %d, %d, %d", params.rssi_sample_size,
+             params.lost_ap_sample_size, params.min_breaching, params.num_bssid);
+ 
+@@ -2534,6 +2545,7 @@ static JNINativeMethod gWifiMethods[] = {
+     { "doIntCommandNative", "(Ljava/lang/String;)I", (void*)android_net_wifi_doIntCommand },
+     { "doStringCommandNative", "(Ljava/lang/String;)Ljava/lang/String;",
+             (void*) android_net_wifi_doStringCommand },
++    { "setMode", "(I)Z", (void*) android_net_wifi_setMode},
+     { "startHalNative", "()Z", (void*) android_net_wifi_startHal },
+     { "stopHalNative", "()V", (void*) android_net_wifi_stopHal },
+     { "waitForHalEventNative", "()V", (void*) android_net_wifi_waitForHalEvents },

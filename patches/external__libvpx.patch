@@ -1,0 +1,355 @@
+diff --git a/external/libvpx/config/arm-neon/vpx_config.asm b/external/libvpx/config/arm-neon/vpx_config.asm
+index 5b623b8cbbdfcc4fd32f13935bb9ea229368dd55..0004a04f950bd083f94b09db4d7e29be46bd7989 100644
+--- a/external/libvpx/config/arm-neon/vpx_config.asm
++++ b/external/libvpx/config/arm-neon/vpx_config.asm
+@@ -82,7 +82,7 @@
+ .equ CONFIG_COEFFICIENT_RANGE_CHECKING ,  0
+ .equ CONFIG_VP9_HIGHBITDEPTH ,  0
+ .equ CONFIG_EXPERIMENTAL ,  0
+-.equ CONFIG_SIZE_LIMIT ,  0
++.equ CONFIG_SIZE_LIMIT ,  1
+ .equ CONFIG_SPATIAL_SVC ,  0
+ .equ CONFIG_FP_MB_STATS ,  0
+ .equ CONFIG_EMULATE_HARDWARE ,  0
+diff --git a/external/libvpx/config/arm-neon/vpx_config.c b/external/libvpx/config/arm-neon/vpx_config.c
+index 48dd6068ce31c79dff0d5de4e4e34ab82e654a2c..0eb0a305c1146589c196278efcc503ccfa3196f0 100644
+--- a/external/libvpx/config/arm-neon/vpx_config.c
++++ b/external/libvpx/config/arm-neon/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=armv7-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=armv7-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/arm-neon/vpx_config.h b/external/libvpx/config/arm-neon/vpx_config.h
+index d9d5f1ca3343dc54b349989d3b3fd71bfc5c372b..1135911955a91049ef4abd140d1b98f1dd38e501 100644
+--- a/external/libvpx/config/arm-neon/vpx_config.h
++++ b/external/libvpx/config/arm-neon/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/arm/vpx_config.asm b/external/libvpx/config/arm/vpx_config.asm
+index 992fdee9c7f4d14793e368d1f273c32f302e2284..3d570b8d589e02aa9b51a56091459c9f7eefdc2a 100644
+--- a/external/libvpx/config/arm/vpx_config.asm
++++ b/external/libvpx/config/arm/vpx_config.asm
+@@ -82,7 +82,7 @@
+ .equ CONFIG_COEFFICIENT_RANGE_CHECKING ,  0
+ .equ CONFIG_VP9_HIGHBITDEPTH ,  0
+ .equ CONFIG_EXPERIMENTAL ,  0
+-.equ CONFIG_SIZE_LIMIT ,  0
++.equ CONFIG_SIZE_LIMIT ,  1
+ .equ CONFIG_SPATIAL_SVC ,  0
+ .equ CONFIG_FP_MB_STATS ,  0
+ .equ CONFIG_EMULATE_HARDWARE ,  0
+diff --git a/external/libvpx/config/arm/vpx_config.c b/external/libvpx/config/arm/vpx_config.c
+index a45c0d2fa30b6cc099d5e9f17e31b99c732304df..415043c76ca5e9d84058dd0d8dda31f10c4fe295 100644
+--- a/external/libvpx/config/arm/vpx_config.c
++++ b/external/libvpx/config/arm/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=armv6-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=armv6-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/arm/vpx_config.h b/external/libvpx/config/arm/vpx_config.h
+index d6d2809490fea117903b045df812a1e7af8a3ccd..df975a7b90aa8847062ca68ac86eb4848928f25e 100644
+--- a/external/libvpx/config/arm/vpx_config.h
++++ b/external/libvpx/config/arm/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/arm64/vpx_config.asm b/external/libvpx/config/arm64/vpx_config.asm
+index d7d6652e9d6c8a38f80c66232b3534fc5918c896..9ebee2a43119c7b51683f266f7fbc3458afc8158 100644
+--- a/external/libvpx/config/arm64/vpx_config.asm
++++ b/external/libvpx/config/arm64/vpx_config.asm
+@@ -82,7 +82,7 @@
+ .equ CONFIG_COEFFICIENT_RANGE_CHECKING ,  0
+ .equ CONFIG_VP9_HIGHBITDEPTH ,  0
+ .equ CONFIG_EXPERIMENTAL ,  0
+-.equ CONFIG_SIZE_LIMIT ,  0
++.equ CONFIG_SIZE_LIMIT ,  1
+ .equ CONFIG_SPATIAL_SVC ,  0
+ .equ CONFIG_FP_MB_STATS ,  0
+ .equ CONFIG_EMULATE_HARDWARE ,  0
+diff --git a/external/libvpx/config/arm64/vpx_config.c b/external/libvpx/config/arm64/vpx_config.c
+index 50e1a4ba122fea5e14a7742e45c5807ae40a7f71..ff9121723c23b7f7381cb093ee95fc80135363b2 100644
+--- a/external/libvpx/config/arm64/vpx_config.c
++++ b/external/libvpx/config/arm64/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--force-target=armv8-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--force-target=armv8-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/arm64/vpx_config.h b/external/libvpx/config/arm64/vpx_config.h
+index 981aa3e91add212054ebe4eefd99b389fbc80ad0..dd19905d091bcf69971073cf59a66791eab68cd0 100644
+--- a/external/libvpx/config/arm64/vpx_config.h
++++ b/external/libvpx/config/arm64/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/generic/vpx_config.asm b/external/libvpx/config/generic/vpx_config.asm
+index c3530a2b03a4c9ec4f4f7e2ae4c7324479e082a6..6db17d565e4faaaa8031d5d9e3722283d9a1daa4 100644
+--- a/external/libvpx/config/generic/vpx_config.asm
++++ b/external/libvpx/config/generic/vpx_config.asm
+@@ -82,7 +82,7 @@
+ .equ CONFIG_COEFFICIENT_RANGE_CHECKING ,  0
+ .equ CONFIG_VP9_HIGHBITDEPTH ,  0
+ .equ CONFIG_EXPERIMENTAL ,  0
+-.equ CONFIG_SIZE_LIMIT ,  0
++.equ CONFIG_SIZE_LIMIT ,  1
+ .equ CONFIG_SPATIAL_SVC ,  0
+ .equ CONFIG_FP_MB_STATS ,  0
+ .equ CONFIG_EMULATE_HARDWARE ,  0
+diff --git a/external/libvpx/config/generic/vpx_config.c b/external/libvpx/config/generic/vpx_config.c
+index 269eb823712032590327fb438ac4e400bbb9b8ab..c6d3e14c58195966fbfbd42db2ca35e9c965c8f8 100644
+--- a/external/libvpx/config/generic/vpx_config.c
++++ b/external/libvpx/config/generic/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=generic-gnu --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=generic-gnu --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/generic/vpx_config.h b/external/libvpx/config/generic/vpx_config.h
+index 50da70424ce19d7e764c7c3fb2f8d217e2854840..7daa81ca225505deefdd417cec759cc948e318cb 100644
+--- a/external/libvpx/config/generic/vpx_config.h
++++ b/external/libvpx/config/generic/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/mips32-dspr2/vpx_config.c b/external/libvpx/config/mips32-dspr2/vpx_config.c
+index b2f14a386a566b08b2019cf26f4adb8f6bbc2e18..1aa002457f25e70d3f6a63a3afa0e3950903feff 100644
+--- a/external/libvpx/config/mips32-dspr2/vpx_config.c
++++ b/external/libvpx/config/mips32-dspr2/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=mips32-linux-gcc --enable-dspr2 --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=mips32-linux-gcc --enable-dspr2 --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/mips32-dspr2/vpx_config.h b/external/libvpx/config/mips32-dspr2/vpx_config.h
+index 4e8961cfbac481c4e4f6af9d066372c14c89f875..2d009c778395ed43dc3ac2454148bbb6df1ce4c8 100644
+--- a/external/libvpx/config/mips32-dspr2/vpx_config.h
++++ b/external/libvpx/config/mips32-dspr2/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/mips32/vpx_config.c b/external/libvpx/config/mips32/vpx_config.c
+index 81edcc9f5eba507bbcea3f8ac45cb2ba81ade52d..d3b127f0343106623cde35d3080f27f6895c356e 100644
+--- a/external/libvpx/config/mips32/vpx_config.c
++++ b/external/libvpx/config/mips32/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=mips32-linux-gcc --disable-dspr2 --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=mips32-linux-gcc --disable-dspr2 --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/mips32/vpx_config.h b/external/libvpx/config/mips32/vpx_config.h
+index 82c9cf52f7fc0b785f29c4e6849412db3b8e207b..b276df164fe06c54048b5a637f0b50831e3b58bb 100644
+--- a/external/libvpx/config/mips32/vpx_config.h
++++ b/external/libvpx/config/mips32/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/mips64/vpx_config.c b/external/libvpx/config/mips64/vpx_config.c
+index 3b3bb491598f082f56e9ae047c842e87aab2da1a..95b2a2afa5b8bb4b35a8be37b56630b2c5821316 100644
+--- a/external/libvpx/config/mips64/vpx_config.c
++++ b/external/libvpx/config/mips64/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=mips64-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=mips64-linux-gcc --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/mips64/vpx_config.h b/external/libvpx/config/mips64/vpx_config.h
+index b6cc04bccda73cb52a663ce7ee307218d37dcee0..910e7acd243b256934b3b396f71e5e35fff77196 100644
+--- a/external/libvpx/config/mips64/vpx_config.h
++++ b/external/libvpx/config/mips64/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/x86/vpx_config.asm b/external/libvpx/config/x86/vpx_config.asm
+index b6557bb89d00eb68f5eadbc7f897871907a26dfe..576889d163d0e477c6d2f8eb21632841d6d988c4 100644
+--- a/external/libvpx/config/x86/vpx_config.asm
++++ b/external/libvpx/config/x86/vpx_config.asm
+@@ -79,7 +79,7 @@
+ %define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ %define CONFIG_VP9_HIGHBITDEPTH 0
+ %define CONFIG_EXPERIMENTAL 0
+-%define CONFIG_SIZE_LIMIT 0
++%define CONFIG_SIZE_LIMIT 1
+ %define CONFIG_SPATIAL_SVC 0
+ %define CONFIG_FP_MB_STATS 0
+ %define CONFIG_EMULATE_HARDWARE 0
+diff --git a/external/libvpx/config/x86/vpx_config.c b/external/libvpx/config/x86/vpx_config.c
+index 4b7c558e4cc765699af33437ecb78ec096675016..77a386493972fb115d16a55bf5687eedcba162ef 100644
+--- a/external/libvpx/config/x86/vpx_config.c
++++ b/external/libvpx/config/x86/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=x86-linux-gcc --disable-sse4_1 --disable-avx --disable-avx2 --as=yasm --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=x86-linux-gcc --disable-sse4_1 --disable-avx --disable-avx2 --as=yasm --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/x86/vpx_config.h b/external/libvpx/config/x86/vpx_config.h
+index a516857968dc30d0ab746ef1bf4efe63ad3f3302..8de16730601cbd1fe35321e9bcd1b0b834b1f371 100644
+--- a/external/libvpx/config/x86/vpx_config.h
++++ b/external/libvpx/config/x86/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/config/x86_64/vpx_config.asm b/external/libvpx/config/x86_64/vpx_config.asm
+index 774d73fb7be7e5ebe41919d3a2698da5313d3424..7558badae3822054ac6b88e62fdb71581d6fcc05 100644
+--- a/external/libvpx/config/x86_64/vpx_config.asm
++++ b/external/libvpx/config/x86_64/vpx_config.asm
+@@ -79,7 +79,7 @@
+ %define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ %define CONFIG_VP9_HIGHBITDEPTH 0
+ %define CONFIG_EXPERIMENTAL 0
+-%define CONFIG_SIZE_LIMIT 0
++%define CONFIG_SIZE_LIMIT 1
+ %define CONFIG_SPATIAL_SVC 0
+ %define CONFIG_FP_MB_STATS 0
+ %define CONFIG_EMULATE_HARDWARE 0
+diff --git a/external/libvpx/config/x86_64/vpx_config.c b/external/libvpx/config/x86_64/vpx_config.c
+index 2561717a35de2ae2f8472197361392e26dd28dc7..9aa0640aa72a074d9e824b3d564e34ac6f9701fa 100644
+--- a/external/libvpx/config/x86_64/vpx_config.c
++++ b/external/libvpx/config/x86_64/vpx_config.c
+@@ -6,5 +6,5 @@
+ /* in the file PATENTS.  All contributing project authors may */
+ /* be found in the AUTHORS file in the root of the source tree. */
+ #include "vpx/vpx_codec.h"
+-static const char* const cfg = "--target=x86_64-linux-gcc --disable-sse4_1 --disable-avx --disable-avx2 --as=yasm --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect";
++static const char* const cfg = "--target=x86_64-linux-gcc --disable-sse4_1 --disable-avx --disable-avx2 --as=yasm --enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072";
+ const char *vpx_codec_build_config(void) {return cfg;}
+diff --git a/external/libvpx/config/x86_64/vpx_config.h b/external/libvpx/config/x86_64/vpx_config.h
+index 9278f1e8b2f4daf02d6cdade098813f362ade3f4..fc64f53fe307498655577e43f8aec51eed4c1711 100644
+--- a/external/libvpx/config/x86_64/vpx_config.h
++++ b/external/libvpx/config/x86_64/vpx_config.h
+@@ -91,9 +91,11 @@
+ #define CONFIG_COEFFICIENT_RANGE_CHECKING 0
+ #define CONFIG_VP9_HIGHBITDEPTH 0
+ #define CONFIG_EXPERIMENTAL 0
+-#define CONFIG_SIZE_LIMIT 0
++#define CONFIG_SIZE_LIMIT 1
+ #define CONFIG_SPATIAL_SVC 0
+ #define CONFIG_FP_MB_STATS 0
+ #define CONFIG_EMULATE_HARDWARE 0
+ #define CONFIG_MISC_FIXES 0
++#define DECODE_WIDTH_LIMIT 4096
++#define DECODE_HEIGHT_LIMIT 3072
+ #endif /* VPX_CONFIG_H */
+diff --git a/external/libvpx/generate_config.sh b/external/libvpx/generate_config.sh
+index 6c6adae4735bc11978e37c00129b19292386e540..56c7994e85ee3529a984dbc57ccf0a07aefb0378 100755
+--- a/external/libvpx/generate_config.sh
++++ b/external/libvpx/generate_config.sh
+@@ -147,7 +147,7 @@ cp -R $LIBVPX_SRC_DIR $TEMP_DIR
+ cd $TEMP_DIR
+ 
+ echo "Generate config files."
+-all_platforms="--enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect"
++all_platforms="--enable-external-build --enable-realtime-only --enable-pic --disable-runtime-cpu-detect --disable-install-docs --size-limit=4096x3072"
+ intel="--disable-sse4_1 --disable-avx --disable-avx2 --as=yasm"
+ gen_config_files x86 "--target=x86-linux-gcc ${intel} ${all_platforms}"
+ gen_config_files x86_64 "--target=x86_64-linux-gcc ${intel} ${all_platforms}"
+diff --git a/external/libvpx/libvpx/vp9/common/vp9_alloccommon.c b/external/libvpx/libvpx/vp9/common/vp9_alloccommon.c
+index 24c6c54edd40dca33d4f96ffe1771ad7826eb71a..aaf9a7510b45f25379852b07f617f31dad1e9c9c 100644
+--- a/external/libvpx/libvpx/vp9/common/vp9_alloccommon.c
++++ b/external/libvpx/libvpx/vp9/common/vp9_alloccommon.c
+@@ -164,6 +164,7 @@ int vp9_alloc_context_buffers(VP9_COMMON *cm, int width, int height) {
+   return 0;
+ 
+  fail:
++  vp9_set_mb_mi(cm, 0, 0);
+   vp9_free_context_buffers(cm);
+   return 1;
+ }

@@ -1,0 +1,278 @@
+diff --git a/art/compiler/optimizing/code_generator_arm.cc b/art/compiler/optimizing/code_generator_arm.cc
+index 45e9b5889a55d5de7a614098fe64f9b65461efe5..b22e7ba927f62f62d5c4c597a0115afaa549aad0 100644
+--- a/art/compiler/optimizing/code_generator_arm.cc
++++ b/art/compiler/optimizing/code_generator_arm.cc
+@@ -53,10 +53,6 @@ static constexpr Register kCoreCalleeSaves[] =
+ static constexpr SRegister kFpuCalleeSaves[] =
+     { S16, S17, S18, S19, S20, S21, S22, S23, S24, S25, S26, S27, S28, S29, S30, S31 };
+ 
+-// D31 cannot be split into two S registers, and the register allocator only works on
+-// S registers. Therefore there is no need to block it.
+-static constexpr DRegister DTMP = D31;
+-
+ static constexpr uint32_t kPackedSwitchCompareJumpThreshold = 7;
+ 
+ #define __ down_cast<ArmAssembler*>(codegen->GetAssembler())->
+@@ -4887,8 +4883,10 @@ void ParallelMoveResolverARM::EmitMove(size_t index) {
+     }
+   } else if (source.IsDoubleStackSlot()) {
+     if (destination.IsDoubleStackSlot()) {
+-      __ LoadDFromOffset(DTMP, SP, source.GetStackIndex());
+-      __ StoreDToOffset(DTMP, SP, destination.GetStackIndex());
++      __ LoadFromOffset(kLoadWord, IP, SP, source.GetStackIndex());
++      __ StoreToOffset(kStoreWord, IP, SP, destination.GetStackIndex());
++      __ LoadFromOffset(kLoadWord, IP, SP, source.GetHighStackIndex(kArmWordSize));
++      __ StoreToOffset(kStoreWord, IP, SP, destination.GetHighStackIndex(kArmWordSize));
+     } else if (destination.IsRegisterPair()) {
+       DCHECK(ExpectedPairLayout(destination));
+       __ LoadFromOffset(
+@@ -5016,13 +5014,16 @@ void ParallelMoveResolverARM::EmitSwap(size_t index) {
+     __ vmovs(source.AsFpuRegister<SRegister>(), destination.AsFpuRegister<SRegister>());
+     __ vmovsr(destination.AsFpuRegister<SRegister>(), IP);
+   } else if (source.IsRegisterPair() && destination.IsRegisterPair()) {
+-    __ vmovdrr(DTMP, source.AsRegisterPairLow<Register>(), source.AsRegisterPairHigh<Register>());
++    __ Mov(IP, source.AsRegisterPairLow<Register>());
+     __ Mov(source.AsRegisterPairLow<Register>(), destination.AsRegisterPairLow<Register>());
++    __ Mov(destination.AsRegisterPairLow<Register>(), IP);
++    __ Mov(IP, source.AsRegisterPairHigh<Register>());
+     __ Mov(source.AsRegisterPairHigh<Register>(), destination.AsRegisterPairHigh<Register>());
+-    __ vmovrrd(destination.AsRegisterPairLow<Register>(),
+-               destination.AsRegisterPairHigh<Register>(),
+-               DTMP);
++    __ Mov(destination.AsRegisterPairHigh<Register>(), IP);
+   } else if (source.IsRegisterPair() || destination.IsRegisterPair()) {
++    // TODO: Find a D register available in the parallel moves,
++    // or reserve globally a D register.
++    DRegister tmp = D0;
+     Register low_reg = source.IsRegisterPair()
+         ? source.AsRegisterPairLow<Register>()
+         : destination.AsRegisterPairLow<Register>();
+@@ -5030,15 +5031,27 @@ void ParallelMoveResolverARM::EmitSwap(size_t index) {
+         ? destination.GetStackIndex()
+         : source.GetStackIndex();
+     DCHECK(ExpectedPairLayout(source.IsRegisterPair() ? source : destination));
+-    __ vmovdrr(DTMP, low_reg, static_cast<Register>(low_reg + 1));
++    // Make room for the pushed DRegister.
++    mem += 8;
++    __ vpushd(tmp, 1);
++    __ vmovdrr(tmp, low_reg, static_cast<Register>(low_reg + 1));
+     __ LoadFromOffset(kLoadWordPair, low_reg, SP, mem);
+-    __ StoreDToOffset(DTMP, SP, mem);
++    __ StoreDToOffset(tmp, SP, mem);
++    __ vpopd(tmp, 1);
+   } else if (source.IsFpuRegisterPair() && destination.IsFpuRegisterPair()) {
++    // TODO: Find a D register available in the parallel moves,
++    // or reserve globally a D register.
++    DRegister tmp = D0;
+     DRegister first = FromLowSToD(source.AsFpuRegisterPairLow<SRegister>());
+     DRegister second = FromLowSToD(destination.AsFpuRegisterPairLow<SRegister>());
+-    __ vmovd(DTMP, first);
++    while (tmp == first || tmp == second) {
++      tmp = static_cast<DRegister>(tmp + 1);
++    }
++    __ vpushd(tmp, 1);
++    __ vmovd(tmp, first);
+     __ vmovd(first, second);
+-    __ vmovd(second, DTMP);
++    __ vmovd(second, tmp);
++    __ vpopd(tmp, 1);
+   } else if (source.IsFpuRegisterPair() || destination.IsFpuRegisterPair()) {
+     DRegister reg = source.IsFpuRegisterPair()
+         ? FromLowSToD(source.AsFpuRegisterPairLow<SRegister>())
+@@ -5046,9 +5059,15 @@ void ParallelMoveResolverARM::EmitSwap(size_t index) {
+     int mem = source.IsFpuRegisterPair()
+         ? destination.GetStackIndex()
+         : source.GetStackIndex();
+-    __ vmovd(DTMP, reg);
++    // TODO: Find or reserve a D register.
++    DRegister tmp = reg == D0 ? D1 : D0;
++    // Make room for the pushed DRegister.
++    mem += 8;
++    __ vpushd(tmp, 1);
++    __ vmovd(tmp, reg);
+     __ LoadDFromOffset(reg, SP, mem);
+-    __ StoreDToOffset(DTMP, SP, mem);
++    __ StoreDToOffset(tmp, SP, mem);
++    __ vpopd(tmp, 1);
+   } else if (source.IsFpuRegister() || destination.IsFpuRegister()) {
+     SRegister reg = source.IsFpuRegister() ? source.AsFpuRegister<SRegister>()
+                                            : destination.AsFpuRegister<SRegister>();
+diff --git a/art/compiler/utils/arm/assembler_arm.h b/art/compiler/utils/arm/assembler_arm.h
+index ffbe786bf4a1d485f5d99e82687bddbea1796a7b..86da46a4a17631a576cc59b3adb6e4151b3bde72 100644
+--- a/art/compiler/utils/arm/assembler_arm.h
++++ b/art/compiler/utils/arm/assembler_arm.h
+@@ -737,44 +737,18 @@ class ArmAssembler : public Assembler {
+   virtual void LoadImmediate(Register rd, int32_t value, Condition cond = AL) = 0;
+   void LoadSImmediate(SRegister sd, float value, Condition cond = AL) {
+     if (!vmovs(sd, value, cond)) {
+-      int32_t int_value = bit_cast<int32_t, float>(value);
+-      if (int_value == bit_cast<int32_t, float>(0.0f)) {
+-        // 0.0 is quite common, so we special case it by loading
+-        // 2.0 in `sd` and then substracting it.
+-        bool success = vmovs(sd, 2.0, cond);
+-        CHECK(success);
+-        vsubs(sd, sd, sd, cond);
+-      } else {
+-        LoadImmediate(IP, int_value, cond);
+-        vmovsr(sd, IP, cond);
+-      }
++      LoadImmediate(IP, bit_cast<int32_t, float>(value), cond);
++      vmovsr(sd, IP, cond);
+     }
+   }
+ 
+   void LoadDImmediate(DRegister sd, double value, Condition cond = AL) {
+     if (!vmovd(sd, value, cond)) {
+       uint64_t int_value = bit_cast<uint64_t, double>(value);
+-      if (int_value == bit_cast<uint64_t, double>(0.0)) {
+-        // 0.0 is quite common, so we special case it by loading
+-        // 2.0 in `sd` and then substracting it.
+-        bool success = vmovd(sd, 2.0, cond);
+-        CHECK(success);
+-        vsubd(sd, sd, sd, cond);
+-      } else {
+-        if (sd < 16) {
+-          SRegister low = static_cast<SRegister>(sd << 1);
+-          SRegister high = static_cast<SRegister>(low + 1);
+-          LoadSImmediate(low, bit_cast<float, uint32_t>(Low32Bits(int_value)), cond);
+-          if (High32Bits(int_value) == Low32Bits(int_value)) {
+-            vmovs(high, low);
+-          } else {
+-            LoadSImmediate(high, bit_cast<float, uint32_t>(High32Bits(int_value)), cond);
+-          }
+-        } else {
+-          LOG(FATAL) << "Unimplemented loading of double into a D register "
+-                     << "that cannot be split into two S registers";
+-        }
+-      }
++      LoadSImmediate(
++          static_cast<SRegister>(sd << 1), bit_cast<float, uint32_t>(Low32Bits(int_value)));
++      LoadSImmediate(
++          static_cast<SRegister>((sd << 1) + 1), bit_cast<float, uint32_t>(High32Bits(int_value)));
+     }
+   }
+ 
+diff --git a/art/compiler/utils/arm/constants_arm.h b/art/compiler/utils/arm/constants_arm.h
+index 2060064423e481893f3405dc2ee0d47af466a937..1b894b9f63b59c0efbaf670925c92f65711b55c0 100644
+--- a/art/compiler/utils/arm/constants_arm.h
++++ b/art/compiler/utils/arm/constants_arm.h
+@@ -39,6 +39,14 @@ namespace arm {
+ // Constants for specific fields are defined in their respective named enums.
+ // General constants are in an anonymous enum in class Instr.
+ 
++// We support both VFPv3-D16 and VFPv3-D32 profiles, but currently only one at
++// a time, so that compile time optimizations can be applied.
++// Warning: VFPv3-D32 is untested.
++#define VFPv3_D16
++#if defined(VFPv3_D16) == defined(VFPv3_D32)
++#error "Exactly one of VFPv3_D16 or VFPv3_D32 can be defined at a time."
++#endif
++
+ // 4 bits option for the dmb instruction.
+ // Order and values follows those of the ARM Architecture Reference Manual.
+ enum DmbOptions {
+@@ -75,6 +83,9 @@ enum DRegister {  // private marker to avoid generate-operator-out.py from proce
+   D13 = 13,
+   D14 = 14,
+   D15 = 15,
++#ifdef VFPv3_D16
++  kNumberOfDRegisters = 16,
++#else
+   D16 = 16,
+   D17 = 17,
+   D18 = 18,
+@@ -92,6 +103,7 @@ enum DRegister {  // private marker to avoid generate-operator-out.py from proce
+   D30 = 30,
+   D31 = 31,
+   kNumberOfDRegisters = 32,
++#endif
+   kNumberOfOverlappingDRegisters = 16,
+   kNoDRegister = -1,
+ };
+diff --git a/art/dex2oat/dex2oat.cc b/art/dex2oat/dex2oat.cc
+index 729d712a54d2081e39fc991d116aa7dcaf609c06..f79fced1f2bfe6f504e5bf20e96d952bdca5124f 100644
+--- a/art/dex2oat/dex2oat.cc
++++ b/art/dex2oat/dex2oat.cc
+@@ -80,6 +80,8 @@
+ #include "well_known_classes.h"
+ #include "zip_archive.h"
+ 
++#define WATCHDOG_CLOCK  CLOCK_MONOTONIC
++
+ namespace art {
+ 
+ static constexpr size_t kDefaultMinDexFilesForSwap = 2;
+@@ -413,7 +415,10 @@ class WatchDog {
+     shutting_down_ = false;
+     const char* reason = "dex2oat watch dog thread startup";
+     CHECK_WATCH_DOG_PTHREAD_CALL(pthread_mutex_init, (&mutex_, nullptr), reason);
+-    CHECK_WATCH_DOG_PTHREAD_CALL(pthread_cond_init, (&cond_, nullptr), reason);
++    CHECK_WATCH_DOG_PTHREAD_CALL(pthread_condattr_init, (&condattr_), reason);
++    CHECK_WATCH_DOG_PTHREAD_CALL(pthread_condattr_setclock, (&condattr_, WATCHDOG_CLOCK), reason);
++    CHECK_WATCH_DOG_PTHREAD_CALL(pthread_cond_init, (&cond_, &condattr_), reason);
++    CHECK_WATCH_DOG_PTHREAD_CALL(pthread_condattr_destroy, (&condattr_), reason);
+     CHECK_WATCH_DOG_PTHREAD_CALL(pthread_attr_init, (&attr_), reason);
+     CHECK_WATCH_DOG_PTHREAD_CALL(pthread_create, (&pthread_, &attr_, &CallBack, this), reason);
+     CHECK_WATCH_DOG_PTHREAD_CALL(pthread_attr_destroy, (&attr_), reason);
+@@ -456,7 +461,7 @@ class WatchDog {
+     //       large.
+     constexpr int64_t multiplier = kVerifyObjectSupport > kVerifyObjectModeFast ? 100 : 1;
+     timespec timeout_ts;
+-    InitTimeSpec(true, CLOCK_REALTIME, multiplier * kWatchDogTimeoutSeconds * 1000, 0, &timeout_ts);
++    InitTimeSpec(true, WATCHDOG_CLOCK, multiplier * kWatchDogTimeoutSeconds * 1000, 0, &timeout_ts);
+     const char* reason = "dex2oat watch dog thread waiting";
+     CHECK_WATCH_DOG_PTHREAD_CALL(pthread_mutex_lock, (&mutex_), reason);
+     while (!shutting_down_) {
+@@ -486,6 +491,7 @@ class WatchDog {
+   bool shutting_down_;
+   // TODO: Switch to Mutex when we can guarantee it won't prevent shutdown in error cases.
+   pthread_mutex_t mutex_;
++  pthread_condattr_t condattr_;
+   pthread_cond_t cond_;
+   pthread_attr_t attr_;
+   pthread_t pthread_;
+diff --git a/art/runtime/native/dalvik_system_VMRuntime.cc b/art/runtime/native/dalvik_system_VMRuntime.cc
+index 759d6fa3337b2167c297e26b9184407d95b7952c..2e16ca50432db90d2d52fcd9a4a0d27c95a55521 100644
+--- a/art/runtime/native/dalvik_system_VMRuntime.cc
++++ b/art/runtime/native/dalvik_system_VMRuntime.cc
+@@ -17,6 +17,8 @@
+ #include "dalvik_system_VMRuntime.h"
+ 
+ #ifdef __ANDROID__
++#include <sys/time.h>
++#include <sys/resource.h>
+ extern "C" void android_set_application_target_sdk_version(uint32_t version);
+ #endif
+ #include <limits.h>
+@@ -634,6 +636,23 @@ static jboolean VMRuntime_didPruneDalvikCache(JNIEnv* env ATTRIBUTE_UNUSED,
+   return Runtime::Current()->GetPrunedDalvikCache() ? JNI_TRUE : JNI_FALSE;
+ }
+ 
++static void VMRuntime_setSystemDaemonThreadPriority(JNIEnv* env ATTRIBUTE_UNUSED,
++                                                    jclass klass ATTRIBUTE_UNUSED) {
++#ifdef __ANDROID__
++  Thread* self = Thread::Current();
++  DCHECK(self != nullptr);
++  pid_t tid = self->GetTid();
++  // We use a priority lower than the default for the system daemon threads (eg HeapTaskDaemon) to
++  // avoid jank due to CPU contentions between GC and other UI-related threads. b/36631902.
++  // We may use a native priority that doesn't have a corresponding java.lang.Thread-level priority.
++  static constexpr int kSystemDaemonNiceValue = 4;  // priority 124
++  if (setpriority(PRIO_PROCESS, tid, kSystemDaemonNiceValue) != 0) {
++    PLOG(INFO) << *self << " setpriority(PRIO_PROCESS, " << tid << ", "
++               << kSystemDaemonNiceValue << ") failed";
++  }
++#endif
++}
++
+ static JNINativeMethod gMethods[] = {
+   NATIVE_METHOD(VMRuntime, addressOf, "!(Ljava/lang/Object;)J"),
+   NATIVE_METHOD(VMRuntime, bootClassPath, "()Ljava/lang/String;"),
+@@ -672,6 +691,7 @@ static JNINativeMethod gMethods[] = {
+   NATIVE_METHOD(VMRuntime, isBootClassPathOnDisk, "(Ljava/lang/String;)Z"),
+   NATIVE_METHOD(VMRuntime, getCurrentInstructionSet, "()Ljava/lang/String;"),
+   NATIVE_METHOD(VMRuntime, didPruneDalvikCache, "()Z"),
++  NATIVE_METHOD(VMRuntime, setSystemDaemonThreadPriority, "()V"),
+ };
+ 
+ void register_dalvik_system_VMRuntime(JNIEnv* env) {

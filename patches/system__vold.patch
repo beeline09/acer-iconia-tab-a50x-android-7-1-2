@@ -1,0 +1,42 @@
+diff --git a/system/vold/Android.mk b/system/vold/Android.mk
+index cabf9b3e88700cba2b15bd0a2a0fc4c270e37575..008d12a5c80e0c31f61e1d00cee4828491ef017e 100644
+--- a/system/vold/Android.mk
++++ b/system/vold/Android.mk
+@@ -58,6 +58,7 @@ common_shared_libraries := \
+ 	libsoftkeymaster \
+ 	libbase \
+ 	libkeymaster_messages \
++	libext2_blkid
+ 
+ common_static_libraries := \
+ 	libbootloader_message \
+@@ -68,6 +69,8 @@ common_static_libraries := \
+ 	libscrypt_static \
+ 	libmincrypt \
+ 	libbatteryservice \
++	libext2_blkid \
++	libext2_uuid_static
+ 
+ vold_conlyflags := -std=c11
+ vold_cflags := -Werror -Wall -Wno-missing-field-initializers -Wno-unused-variable -Wno-unused-parameter
+@@ -103,6 +106,7 @@ LOCAL_CFLAGS := $(vold_cflags)
+ LOCAL_CONLYFLAGS := $(vold_conlyflags)
+ 
+ ifeq ($(TARGET_HW_DISK_ENCRYPTION),true)
++TARGET_CRYPTFS_HW_PATH ?= device/qcom/common/cryptfs_hw
+ LOCAL_C_INCLUDES += $(TARGET_CRYPTFS_HW_PATH)
+ common_shared_libraries += libcryptfs_hw
+ LOCAL_CFLAGS += -DCONFIG_HW_DISK_ENCRYPTION
+diff --git a/system/vold/cryptfs.c b/system/vold/cryptfs.c
+index 2a523368dc184709a726a62cb8a9127a9a76d5ea..78fe35d1216b3e4f11a8c1c06c2758f6fcc3c934 100644
+--- a/system/vold/cryptfs.c
++++ b/system/vold/cryptfs.c
+@@ -3787,7 +3787,7 @@ int cryptfs_enable_file()
+ int cryptfs_isConvertibleToFBE()
+ {
+     struct fstab_rec* rec = fs_mgr_get_entry_for_mount_point(fstab, DATA_MNT_POINT);
+-    return fs_mgr_is_convertible_to_fbe(rec) ? 1 : 0;
++    return rec && fs_mgr_is_convertible_to_fbe(rec) ? 1 : 0;
+ }
+ 
+ int cryptfs_create_default_ftr(struct crypt_mnt_ftr* crypt_ftr, __attribute__((unused))int key_length)

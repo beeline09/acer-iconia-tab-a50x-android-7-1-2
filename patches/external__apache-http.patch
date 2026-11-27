@@ -1,0 +1,30 @@
+diff --git a/external/apache-http/Android.mk b/external/apache-http/Android.mk
+index f44b4d48312aee67fdee7d8ac5c4d6fd66bb9d51..53b2fa70650fa9f628da96a4c9b92fbb56a49428 100644
+--- a/external/apache-http/Android.mk
++++ b/external/apache-http/Android.mk
+@@ -18,7 +18,7 @@ apache_http_src_files := \
+     $(call all-java-files-under,src) \
+     $(call all-java-files-under,android)
+ 
+-apache_http_java_libs := conscrypt
++apache_http_java_libs := conscrypt okhttp
+ 
+ apache_http_packages := $(strip \
+   com.android.internal.http.multipart \
+@@ -91,6 +91,7 @@ LOCAL_SRC_FILES += \
+     ../../frameworks/base/core/java/org/apache/http/params/HttpConnectionParams.java \
+     ../../frameworks/base/core/java/org/apache/http/params/HttpParams.java \
+     ../../frameworks/base/core/java/android/net/http/HttpResponseCache.java \
++    ../../frameworks/base/core/java/com/android/internal/util/HexDump.java \
+     ../../frameworks/base/core/java/android/net/http/SslCertificate.java \
+     ../../frameworks/base/core/java/android/net/http/SslError.java \
+ 
+@@ -114,7 +115,7 @@ include $(BUILD_DROIDDOC)
+ apache_http_stubs_gen_stamp := $(full_target)
+ 
+ # For unbundled build we'll use the prebuilt jar from prebuilts/sdk.
+-ifeq (,$(TARGET_BUILD_APPS)$(filter true,$(TARGET_BUILD_PDK)))
++ifeq (,$(TARGET_BUILD_APPS))
+ ###############################################
+ # Build the stub source files into a jar.
+ include $(CLEAR_VARS)

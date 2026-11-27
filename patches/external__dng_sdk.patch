@@ -1,0 +1,22 @@
+diff --git a/external/dng_sdk/source/dng_ifd.cpp b/external/dng_sdk/source/dng_ifd.cpp
+index 317ebf92448e32f8331a21af61bce8b04b500487..7f22065856517d4de98270476cc8bd5d6c16bd95 100644
+--- a/external/dng_sdk/source/dng_ifd.cpp
++++ b/external/dng_sdk/source/dng_ifd.cpp
+@@ -3979,7 +3979,7 @@ uint32 dng_ifd::TilesAcross () const
+ 	if (fTileWidth)
+ 		{
+ 
+-		return (fImageWidth + fTileWidth - 1) / fTileWidth;
++		return (SafeUint32Sub(SafeUint32Add(fImageWidth, fTileWidth), 1)) / fTileWidth;
+ 		
+ 		}
+ 		
+@@ -3995,7 +3995,7 @@ uint32 dng_ifd::TilesDown () const
+ 	if (fTileLength)
+ 		{
+ 
+-		return (fImageLength + fTileLength - 1) / fTileLength;
++		return (SafeUint32Sub(SafeUint32Add(fImageLength, fTileLength), 1)) / fTileLength;
+ 		
+ 		}
+ 		

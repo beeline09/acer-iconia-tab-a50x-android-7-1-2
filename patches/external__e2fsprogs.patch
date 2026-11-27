@@ -1,0 +1,1057 @@
+diff --git a/external/e2fsprogs/e2fsck/Android.mk b/external/e2fsprogs/e2fsck/Android.mk
+index 0789298dd1cdea828c5ac9f09ae5ee0d6e7e391c..64c66f0257d42665aa5324e4ec49b2a3970b1a10 100644
+--- a/external/e2fsprogs/e2fsck/Android.mk
++++ b/external/e2fsprogs/e2fsck/Android.mk
+@@ -55,6 +55,18 @@ include $(BUILD_SHARED_LIBRARY)
+ 
+ include $(CLEAR_VARS)
+ 
++LOCAL_SRC_FILES := $(libext2_profile_src_files)
++LOCAL_STATIC_LIBRARIES := $(libext2_profile_system_shared_libraries) $(libext2_profile_shared_libraries)
++LOCAL_C_INCLUDES := $(libext2_profile_c_includes)
++LOCAL_CFLAGS := $(libext2_profile_cflags)
++LOCAL_PRELINK_MODULE := false
++LOCAL_MODULE := libext2_profile
++LOCAL_MODULE_TAGS := optional
++
++include $(BUILD_STATIC_LIBRARY)
++
++include $(CLEAR_VARS)
++
+ LOCAL_SRC_FILES := $(libext2_profile_src_files)
+ LOCAL_SHARED_LIBRARIES := $(addsuffix -host, $(libext2_profile_shared_libraries))
+ LOCAL_C_INCLUDES := $(libext2_profile_c_includes)
+@@ -153,6 +165,32 @@ include $(BUILD_EXECUTABLE)
+ 
+ include $(CLEAR_VARS)
+ 
++LOCAL_SRC_FILES := $(e2fsck_src_files)
++LOCAL_C_INCLUDES := $(e2fsck_c_includes)
++LOCAL_CFLAGS := $(e2fsck_cflags) -Dmain=e2fsck_main
++LOCAL_STATIC_LIBRARIES := $(e2fsck_system_shared_libraries) $(e2fsck_shared_libraries) libext2fs
++LOCAL_MODULE := libe2fsck_static
++LOCAL_MODULE_TAGS := optional
++include $(BUILD_STATIC_LIBRARY)
++
++include $(CLEAR_VARS)
++
++LOCAL_SRC_FILES := $(e2fsck_src_files)
++LOCAL_C_INCLUDES := $(e2fsck_c_includes)
++LOCAL_CFLAGS := $(e2fsck_cflags)
++LOCAL_STATIC_LIBRARIES := $(e2fsck_system_shared_libraries) $(e2fsck_shared_libraries) libext2fs
++LOCAL_MODULE := utility_e2fsck
++LOCAL_MODULE_CLASS := UTILITY_EXECUTABLES
++LOCAL_MODULE_PATH := $(PRODUCT_OUT)/utilities
++LOCAL_UNSTRIPPED_PATH := $(PRODUCT_OUT)/symbols/utilities
++LOCAL_MODULE_STEM := e2fsck
++LOCAL_FORCE_STATIC_EXECUTABLE := true
++LOCAL_MODULE_TAGS := optional
++LOCAL_PACK_MODULE_RELOCATIONS := false
++include $(BUILD_EXECUTABLE)
++
++include $(CLEAR_VARS)
++
+ LOCAL_SRC_FILES := $(e2fsck_src_files)
+ LOCAL_C_INCLUDES := $(e2fsck_c_includes)
+ LOCAL_CFLAGS := $(e2fsck_cflags)
+diff --git a/external/e2fsprogs/lib/blkid/Android.mk b/external/e2fsprogs/lib/blkid/Android.mk
+index c64d4144986d54c6e5d79a64a3c0d0f207bf4427..ddc4a266d392aafaa54b48ba8d5f502c38c489d3 100644
+--- a/external/e2fsprogs/lib/blkid/Android.mk
++++ b/external/e2fsprogs/lib/blkid/Android.mk
+@@ -8,6 +8,7 @@ libext2_blkid_src_files := \
+ 	getsize.c \
+ 	llseek.c \
+ 	probe.c \
++	probe_exfat.c \
+ 	read.c \
+ 	resolve.c \
+ 	save.c \
+diff --git a/external/e2fsprogs/lib/blkid/probe.c b/external/e2fsprogs/lib/blkid/probe.c
+index 8215768d613bccf9ca6c8cdd974d705f9fae1321..b8922e3b497b652fbfd2e4e7d3edbd992d0c7054 100644
+--- a/external/e2fsprogs/lib/blkid/probe.c
++++ b/external/e2fsprogs/lib/blkid/probe.c
+@@ -36,6 +36,10 @@
+ #include "uuid/uuid.h"
+ #include "probe.h"
+ 
++extern int probe_exfat(struct blkid_probe *probe,
++		      struct blkid_magic *id __BLKID_ATTR((unused)),
++		      unsigned char *buf);
++
+ static int figure_label_len(const unsigned char *label, int len)
+ {
+ 	const unsigned char *end = label + len - 1;
+@@ -85,6 +89,11 @@ static unsigned char *get_buffer(struct blkid_probe *pr,
+ 	}
+ }
+ 
++unsigned char *blkid_probe_get_buffer(struct blkid_probe *pr,
++			  blkid_loff_t off, size_t len)
++{
++	return get_buffer(pr, off, len);
++}
+ 
+ /*
+  * This is a special case code to check for an MDRAID device.  We do
+@@ -1407,6 +1416,7 @@ static struct blkid_magic type_array[] = {
+ /*  type     kboff   sboff len  magic			probe */
+   { "oracleasm", 0,	32,  8, "ORCLDISK",		probe_oracleasm },
+   { "ntfs",	 0,	 3,  8, "NTFS    ",		probe_ntfs },
++  { "exfat",	 0,	 3,  8, "EXFAT   ",		probe_exfat },
+   { "jbd",	 1,   0x38,  2, "\123\357",		probe_jbd },
+   { "ext4dev",	 1,   0x38,  2, "\123\357",		probe_ext4dev },
+   { "ext4",	 1,   0x38,  2, "\123\357",		probe_ext4 },
+diff --git a/external/e2fsprogs/lib/blkid/probe_exfat.c b/external/e2fsprogs/lib/blkid/probe_exfat.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..24ac03e16b15004830368d2e34156658057758a6
+--- /dev/null
++++ b/external/e2fsprogs/lib/blkid/probe_exfat.c
+@@ -0,0 +1,181 @@
++/*
++ * Copyright (C) 2010 Andrew Nayenko <resver@gmail.com>
++ *
++ * This file may be redistributed under the terms of the
++ * GNU Lesser General Public License.
++ */
++
++#include <stdio.h>
++#include <string.h>
++#include <math.h>
++#include "blkidP.h"
++#include "probe.h"
++
++#define le32_to_cpu(x) blkid_le32(x)
++
++typedef __u8  uint8_t;
++typedef __u16 uint16_t;
++typedef __u32 uint32_t;
++typedef __uint64_t uint64_t;
++
++typedef struct blkid_probe* blkid_probe;
++
++struct exfat_super_block {
++	__u8 jump[3];
++	__u8 oem_name[8];
++	__u8	__unused1[53];
++	__u64 block_start;
++	__u64 block_count;
++	__u32 fat_block_start;
++	__u32 fat_block_count;
++	__u32 cluster_block_start;
++	__u32 cluster_count;
++	__u32 rootdir_cluster;
++	__u8 volume_serial[4];
++	struct {
++		__u8 minor;
++		__u8 major;
++	} version;
++	__u16 volume_state;
++	__u8 block_bits;
++	__u8 bpc_bits;
++	__u8 fat_count;
++	__u8 drive_no;
++	__u8 allocated_percent;
++} __attribute__((__packed__));
++
++struct exfat_entry_label {
++	__u8 type;
++	__u8 length;
++	__u8 name[30];
++} __attribute__((__packed__));
++
++#define BLOCK_SIZE(sb) (1 << (sb)->block_bits)
++#define CLUSTER_SIZE(sb) (BLOCK_SIZE(sb) << (sb)->bpc_bits)
++#define EXFAT_FIRST_DATA_CLUSTER 2
++#define EXFAT_LAST_DATA_CLUSTER 0xffffff6
++#define EXFAT_ENTRY_SIZE 32
++
++#define EXFAT_ENTRY_EOD		0x00
++#define EXFAT_ENTRY_LABEL	0x83
++
++static blkid_loff_t block_to_offset(const struct exfat_super_block *sb,
++		blkid_loff_t block)
++{
++	return (blkid_loff_t) block << sb->block_bits;
++}
++
++static blkid_loff_t cluster_to_block(const struct exfat_super_block *sb,
++		uint32_t cluster)
++{
++	return le32_to_cpu(sb->cluster_block_start) +
++			((blkid_loff_t) (cluster - EXFAT_FIRST_DATA_CLUSTER)
++					<< sb->bpc_bits);
++}
++
++static blkid_loff_t cluster_to_offset(const struct exfat_super_block *sb,
++		uint32_t cluster)
++{
++	return block_to_offset(sb, cluster_to_block(sb, cluster));
++}
++
++extern unsigned char *blkid_probe_get_buffer(struct blkid_probe *pr,
++                          blkid_loff_t off, size_t len);
++
++static uint32_t next_cluster(blkid_probe pr,
++		const struct exfat_super_block *sb, uint32_t cluster)
++{
++	uint32_t *next;
++	blkid_loff_t fat_offset;
++
++	fat_offset = block_to_offset(sb, le32_to_cpu(sb->fat_block_start))
++		+ (blkid_loff_t) cluster * sizeof(cluster);
++	next = (uint32_t *) blkid_probe_get_buffer(pr, fat_offset,
++			sizeof(uint32_t));
++	if (!next)
++		return 0;
++	return le32_to_cpu(*next);
++}
++
++static struct exfat_entry_label *find_label(blkid_probe pr,
++		const struct exfat_super_block *sb)
++{
++	uint32_t cluster = le32_to_cpu(sb->rootdir_cluster);
++	blkid_loff_t offset = cluster_to_offset(sb, cluster);
++	uint8_t *entry;
++
++	for (;;) {
++		entry = (uint8_t *) blkid_probe_get_buffer(pr, offset,
++				EXFAT_ENTRY_SIZE);
++		if (!entry)
++			return NULL;
++		if (entry[0] == EXFAT_ENTRY_EOD)
++			return NULL;
++		if (entry[0] == EXFAT_ENTRY_LABEL)
++			return (struct exfat_entry_label *) entry;
++		offset += EXFAT_ENTRY_SIZE;
++		if (offset % CLUSTER_SIZE(sb) == 0) {
++			cluster = next_cluster(pr, sb, cluster);
++			if (cluster < EXFAT_FIRST_DATA_CLUSTER)
++				return NULL;
++			if (cluster > EXFAT_LAST_DATA_CLUSTER)
++				return NULL;
++			offset = cluster_to_offset(sb, cluster);
++		}
++	}
++}
++
++static void unicode_16le_to_utf8(unsigned char *str, int out_len,
++				 const unsigned char *buf, int in_len)
++{
++	int i, j;
++	unsigned int c;
++
++	for (i = j = 0; i + 2 <= in_len; i += 2) {
++		c = (buf[i+1] << 8) | buf[i];
++		if (c == 0) {
++			str[j] = '\0';
++			break;
++		} else if (c < 0x80) {
++			if (j+1 >= out_len)
++				break;
++			str[j++] = (unsigned char) c;
++		} else if (c < 0x800) {
++			if (j+2 >= out_len)
++				break;
++			str[j++] = (unsigned char) (0xc0 | (c >> 6));
++			str[j++] = (unsigned char) (0x80 | (c & 0x3f));
++		} else {
++			if (j+3 >= out_len)
++				break;
++			str[j++] = (unsigned char) (0xe0 | (c >> 12));
++			str[j++] = (unsigned char) (0x80 | ((c >> 6) & 0x3f));
++			str[j++] = (unsigned char) (0x80 | (c & 0x3f));
++		}
++	}
++	str[j] = '\0';
++}
++
++int probe_exfat(struct blkid_probe *probe,
++		      struct blkid_magic *id __BLKID_ATTR((unused)),
++		      unsigned char *buf)
++{
++	struct exfat_super_block *sb;
++	struct exfat_entry_label *label;
++	char serno[10];
++
++	sb = (struct exfat_super_block *) buf;
++
++	sprintf(serno, "%02X%02X-%02X%02X",
++			sb->volume_serial[3], sb->volume_serial[2],
++			sb->volume_serial[1], sb->volume_serial[0]);
++
++	blkid_set_tag(probe->dev, "UUID", serno, sizeof(serno)-1);
++	label = find_label(probe, sb);
++	if (label) {
++		char utf8_label[128];
++		unicode_16le_to_utf8(utf8_label, sizeof(utf8_label), label->name, label->length * 2);
++		blkid_set_tag(probe->dev, "LABEL", utf8_label, 0);
++	}
++	return 0;
++}
+diff --git a/external/e2fsprogs/lib/quota/Android.mk b/external/e2fsprogs/lib/quota/Android.mk
+index d102ec30636ecc88592ec3758d4a38c5f86bd4ef..facd9cc951aba0bbf18a391e05b4b9f23c57d45b 100644
+--- a/external/e2fsprogs/lib/quota/Android.mk
++++ b/external/e2fsprogs/lib/quota/Android.mk
+@@ -55,7 +55,8 @@ include $(CLEAR_VARS)
+ LOCAL_SRC_FILES := $(libext2_quota_src_files)
+ LOCAL_C_INCLUDES := $(libext2_quota_c_includes)
+ LOCAL_CFLAGS := $(libext2_quota_cflags)
+-LOCAL_STATIC_LIBRARIES := libc $(libext2_quota_static_libraries)
++LOCAL_SYSTEM_STATIC_LIBRARIES := libc $(libext2_quota_shared_libraries) libext2fs
++LOCAL_PRELINK_MODULE := false
+ LOCAL_MODULE := libext2_quota
+ LOCAL_MODULE_TAGS := optional
+ 
+diff --git a/external/e2fsprogs/lib/uuid/Android.mk b/external/e2fsprogs/lib/uuid/Android.mk
+index b26521e4902567d3638a506313aa95379992d31a..94e65aa784bdc775ddd158c95cf020c1f3588899 100644
+--- a/external/e2fsprogs/lib/uuid/Android.mk
++++ b/external/e2fsprogs/lib/uuid/Android.mk
+@@ -62,6 +62,18 @@ LOCAL_SRC_FILES := $(libext2_uuid_src_files)
+ LOCAL_C_INCLUDES := $(libext2_uuid_c_includes)
+ LOCAL_CFLAGS := $(libext2_uuid_cflags)
+ LOCAL_EXPORT_C_INCLUDE_DIRS := $(LOCAL_PATH)
++LOCAL_STATIC_LIBRARIES := $(libext2_uuid_system_shared_libraries)
++LOCAL_MODULE := libext2_uuid
++LOCAL_MODULE_TAGS := eng
++LOCAL_PRELINK_MODULE := false
++
++include $(BUILD_STATIC_LIBRARY)
++
++include $(CLEAR_VARS)
++
++LOCAL_SRC_FILES := $(libext2_uuid_src_files)
++LOCAL_C_INCLUDES := $(libext2_uuid_c_includes)
++LOCAL_CFLAGS := $(libext2_uuid_cflags)
+ LOCAL_MODULE := libext2_uuid-host
+ LOCAL_MODULE_TAGS := optional
+ 
+diff --git a/external/e2fsprogs/misc/Android.mk b/external/e2fsprogs/misc/Android.mk
+index 79ba61d9dfeef632c047610d3d61e0bccc6d18b4..3baf1c4d19c9617edec9099cc930ee2c84587d94 100644
+--- a/external/e2fsprogs/misc/Android.mk
++++ b/external/e2fsprogs/misc/Android.mk
+@@ -4,10 +4,10 @@ LOCAL_PATH := $(call my-dir)
+ # Build mke2fs
+ mke2fs_src_files := \
+ 	mke2fs.c \
+-	util.c \
+ 	default_profile.c
+ 
+ mke2fs_c_includes := \
++	external/e2fsprogs/lib \
+ 	external/e2fsprogs/e2fsck
+ 
+ mke2fs_cflags := -O2 -g -W -Wall \
+@@ -66,6 +66,15 @@ include $(BUILD_EXECUTABLE)
+ 
+ include $(CLEAR_VARS)
+ 
++LOCAL_SRC_FILES := $(mke2fs_src_files)
++LOCAL_C_INCLUDES := $(mke2fs_c_includes)
++LOCAL_CFLAGS := $(mke2fs_cflags) $(mke2fs_cflags_linux) -Dmain=mke2fs_main
++LOCAL_MODULE := libmke2fs_static
++LOCAL_MODULE_TAGS := eng
++include $(BUILD_STATIC_LIBRARY)
++
++include $(CLEAR_VARS)
++
+ LOCAL_SRC_FILES := $(mke2fs_src_files)
+ LOCAL_C_INCLUDES := $(mke2fs_c_includes)
+ ifeq ($(HOST_OS),linux)
+@@ -85,9 +94,9 @@ include $(BUILD_HOST_EXECUTABLE)
+ #
+ tune2fs_src_files := \
+ 	tune2fs.c \
+-	util.c
+ 
+ tune2fs_c_includes := \
++	external/e2fsprogs/lib \
+ 	external/e2fsprogs/e2fsck
+ 
+ tune2fs_cflags := -O2 -g -W -Wall \
+@@ -157,23 +166,9 @@ include $(CLEAR_VARS)
+ 
+ LOCAL_SRC_FILES := $(tune2fs_src_files)
+ LOCAL_C_INCLUDES := $(tune2fs_c_includes)
+-LOCAL_CFLAGS := $(tune2fs_cflags)
+-LOCAL_STATIC_LIBRARIES := $(tune2fs_static_libraries) $(tune2fs_system_static_libraries)
+-LOCAL_FORCE_STATIC_EXECUTABLE := true
+-LOCAL_MODULE := tune2fs_static
+-LOCAL_MODULE_TAGS := optional
+-
+-include $(BUILD_EXECUTABLE)
+-
+-include $(CLEAR_VARS)
+-
+-LOCAL_SRC_FILES := $(tune2fs_src_files)
+-LOCAL_C_INCLUDES := $(tune2fs_c_includes)
+-LOCAL_CFLAGS := $(tune2fs_cflags) -DBUILD_AS_LIB
+-LOCAL_STATIC_LIBRARIES := $(tune2fs_static_libraries) $(tune2fs_system_static_libraries)
++LOCAL_CFLAGS := $(tune2fs_cflags) -Dmain="tune2fs_main"
+ LOCAL_MODULE := libtune2fs
+ LOCAL_MODULE_TAGS := optional
+-
+ include $(BUILD_STATIC_LIBRARY)
+ 
+ include $(CLEAR_VARS)
+diff --git a/external/e2fsprogs/misc/util.c b/external/e2fsprogs/misc/util.c
+deleted file mode 100644
+index e62cc7fda517aebfacbf787014efb6b193a02e90..0000000000000000000000000000000000000000
+--- a/external/e2fsprogs/misc/util.c
++++ /dev/null
+@@ -1,304 +0,0 @@
+-/*
+- * util.c --- helper functions used by tune2fs and mke2fs
+- *
+- * Copyright 1995, 1996, 1997, 1998, 1999, 2000 by Theodore Ts'o.
+- *
+- * %Begin-Header%
+- * This file may be redistributed under the terms of the GNU Public
+- * License.
+- * %End-Header%
+- */
+-
+-#define _LARGEFILE_SOURCE
+-#define _LARGEFILE64_SOURCE
+-
+-#include <stdio.h>
+-#include <string.h>
+-#ifdef HAVE_ERRNO_H
+-#include <errno.h>
+-#endif
+-#ifdef HAVE_LINUX_MAJOR_H
+-#include <linux/major.h>
+-#endif
+-#ifdef HAVE_SYS_STAT_H
+-#include <sys/stat.h>
+-#endif
+-#include <time.h>
+-
+-#include "et/com_err.h"
+-#include "e2p/e2p.h"
+-#include "ext2fs/ext2_fs.h"
+-#include "ext2fs/ext2fs.h"
+-#include "nls-enable.h"
+-#include "blkid/blkid.h"
+-#include "util.h"
+-
+-#ifndef HAVE_STRCASECMP
+-int strcasecmp (char *s1, char *s2)
+-{
+-	while (*s1 && *s2) {
+-		int ch1 = *s1++, ch2 = *s2++;
+-		if (isupper (ch1))
+-			ch1 = tolower (ch1);
+-		if (isupper (ch2))
+-			ch2 = tolower (ch2);
+-		if (ch1 != ch2)
+-			return ch1 - ch2;
+-	}
+-	return *s1 ? 1 : *s2 ? -1 : 0;
+-}
+-#endif
+-
+-/*
+- * Given argv[0], return the program name.
+- */
+-char *get_progname(char *argv_zero)
+-{
+-	char	*cp;
+-
+-	cp = strrchr(argv_zero, '/');
+-	if (!cp )
+-		return argv_zero;
+-	else
+-		return cp+1;
+-}
+-
+-void proceed_question(void)
+-{
+-	char buf[256];
+-	const char *short_yes = _("yY");
+-
+-	fflush(stdout);
+-	fflush(stderr);
+-	fputs(_("Proceed anyway? (y,n) "), stdout);
+-	buf[0] = 0;
+-	if (!fgets(buf, sizeof(buf), stdin) ||
+-	    strchr(short_yes, buf[0]) == 0)
+-		exit(1);
+-}
+-
+-void check_plausibility(const char *device)
+-{
+-	int val;
+-	ext2fs_struct_stat s;
+-
+-	val = ext2fs_stat(device, &s);
+-
+-	if(val == -1) {
+-		fprintf(stderr, _("Could not stat %s --- %s\n"),
+-			device, error_message(errno));
+-		if (errno == ENOENT)
+-			fputs(_("\nThe device apparently does not exist; "
+-				"did you specify it correctly?\n"), stderr);
+-		exit(1);
+-	}
+-#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
+-	/* On FreeBSD, all disk devices are character specials */
+-	if (!S_ISBLK(s.st_mode) && !S_ISCHR(s.st_mode))
+-#else
+-	if (!S_ISBLK(s.st_mode))
+-#endif
+-	{
+-		printf(_("%s is not a block special device.\n"), device);
+-		proceed_question();
+-		return;
+-	}
+-
+-#ifdef HAVE_LINUX_MAJOR_H
+-#ifndef MAJOR
+-#define MAJOR(dev)	((dev)>>8)
+-#define MINOR(dev)	((dev) & 0xff)
+-#endif
+-#ifndef SCSI_BLK_MAJOR
+-#ifdef SCSI_DISK0_MAJOR
+-#ifdef SCSI_DISK8_MAJOR
+-#define SCSI_DISK_MAJOR(M) ((M) == SCSI_DISK0_MAJOR || \
+-  ((M) >= SCSI_DISK1_MAJOR && (M) <= SCSI_DISK7_MAJOR) || \
+-  ((M) >= SCSI_DISK8_MAJOR && (M) <= SCSI_DISK15_MAJOR))
+-#else
+-#define SCSI_DISK_MAJOR(M) ((M) == SCSI_DISK0_MAJOR || \
+-  ((M) >= SCSI_DISK1_MAJOR && (M) <= SCSI_DISK7_MAJOR))
+-#endif /* defined(SCSI_DISK8_MAJOR) */
+-#define SCSI_BLK_MAJOR(M) (SCSI_DISK_MAJOR((M)) || (M) == SCSI_CDROM_MAJOR)
+-#else
+-#define SCSI_BLK_MAJOR(M)  ((M) == SCSI_DISK_MAJOR || (M) == SCSI_CDROM_MAJOR)
+-#endif /* defined(SCSI_DISK0_MAJOR) */
+-#endif /* defined(SCSI_BLK_MAJOR) */
+-	if (((MAJOR(s.st_rdev) == HD_MAJOR &&
+-	      MINOR(s.st_rdev)%64 == 0) ||
+-	     (SCSI_BLK_MAJOR(MAJOR(s.st_rdev)) &&
+-	      MINOR(s.st_rdev)%16 == 0))) {
+-		printf(_("%s is entire device, not just one partition!\n"),
+-		       device);
+-		proceed_question();
+-	}
+-#endif
+-}
+-
+-void check_mount(const char *device, int force, const char *type)
+-{
+-	errcode_t	retval;
+-	int		mount_flags;
+-
+-	retval = ext2fs_check_if_mounted(device, &mount_flags);
+-	if (retval) {
+-		com_err("ext2fs_check_if_mount", retval,
+-			_("while determining whether %s is mounted."),
+-			device);
+-		return;
+-	}
+-	if (mount_flags & EXT2_MF_MOUNTED) {
+-		fprintf(stderr, _("%s is mounted; "), device);
+-		if (force >= 2) {
+-			fputs(_("mke2fs forced anyway.  Hope /etc/mtab is "
+-				"incorrect.\n"), stderr);
+-			return;
+-		}
+-	abort_mke2fs:
+-		fprintf(stderr, _("will not make a %s here!\n"), type);
+-		exit(1);
+-	}
+-	if (mount_flags & EXT2_MF_BUSY) {
+-		fprintf(stderr, _("%s is apparently in use by the system; "),
+-			device);
+-		if (force >= 2) {
+-			fputs(_("mke2fs forced anyway.\n"), stderr);
+-			return;
+-		}
+-		goto abort_mke2fs;
+-	}
+-}
+-
+-void parse_journal_opts(const char *opts)
+-{
+-	char	*buf, *token, *next, *p, *arg;
+-	int	len;
+-	int	journal_usage = 0;
+-
+-	len = strlen(opts);
+-	buf = malloc(len+1);
+-	if (!buf) {
+-		fputs(_("Couldn't allocate memory to parse journal "
+-			"options!\n"), stderr);
+-		exit(1);
+-	}
+-	strcpy(buf, opts);
+-	for (token = buf; token && *token; token = next) {
+-		p = strchr(token, ',');
+-		next = 0;
+-		if (p) {
+-			*p = 0;
+-			next = p+1;
+-		}
+-		arg = strchr(token, '=');
+-		if (arg) {
+-			*arg = 0;
+-			arg++;
+-		}
+-#if 0
+-		printf("Journal option=%s, argument=%s\n", token,
+-		       arg ? arg : "NONE");
+-#endif
+-		if (strcmp(token, "device") == 0) {
+-			journal_device = blkid_get_devname(NULL, arg, NULL);
+-			if (!journal_device) {
+-				if (arg)
+-					fprintf(stderr, _("\nCould not find "
+-						"journal device matching %s\n"),
+-						arg);
+-				journal_usage++;
+-				continue;
+-			}
+-		} else if (strcmp(token, "size") == 0) {
+-			if (!arg) {
+-				journal_usage++;
+-				continue;
+-			}
+-			journal_size = strtoul(arg, &p, 0);
+-			if (*p)
+-				journal_usage++;
+-		} else if (strcmp(token, "v1_superblock") == 0) {
+-			journal_flags |= EXT2_MKJOURNAL_V1_SUPER;
+-			continue;
+-		} else
+-			journal_usage++;
+-	}
+-	if (journal_usage) {
+-		fputs(_("\nBad journal options specified.\n\n"
+-			"Journal options are separated by commas, "
+-			"and may take an argument which\n"
+-			"\tis set off by an equals ('=') sign.\n\n"
+-			"Valid journal options are:\n"
+-			"\tsize=<journal size in megabytes>\n"
+-			"\tdevice=<journal device>\n\n"
+-			"The journal size must be between "
+-			"1024 and 10240000 filesystem blocks.\n\n"), stderr);
+-		free(buf);
+-		exit(1);
+-	}
+-	free(buf);
+-}
+-
+-/*
+- * Determine the number of journal blocks to use, either via
+- * user-specified # of megabytes, or via some intelligently selected
+- * defaults.
+- *
+- * Find a reasonable journal file size (in blocks) given the number of blocks
+- * in the filesystem.  For very small filesystems, it is not reasonable to
+- * have a journal that fills more than half of the filesystem.
+- */
+-unsigned int figure_journal_size(int size, ext2_filsys fs)
+-{
+-	int j_blocks;
+-
+-	j_blocks = ext2fs_default_journal_size(ext2fs_blocks_count(fs->super));
+-	if (j_blocks < 0) {
+-		fputs(_("\nFilesystem too small for a journal\n"), stderr);
+-		return 0;
+-	}
+-
+-	if (size > 0) {
+-		j_blocks = size * 1024 / (fs->blocksize	/ 1024);
+-		if (j_blocks < 1024 || j_blocks > 10240000) {
+-			fprintf(stderr, _("\nThe requested journal "
+-				"size is %d blocks; it must be\n"
+-				"between 1024 and 10240000 blocks.  "
+-				"Aborting.\n"),
+-				j_blocks);
+-			exit(1);
+-		}
+-		if ((unsigned) j_blocks > ext2fs_free_blocks_count(fs->super) / 2) {
+-			fputs(_("\nJournal size too big for filesystem.\n"),
+-			      stderr);
+-			exit(1);
+-		}
+-	}
+-	return j_blocks;
+-}
+-
+-void print_check_message(int mnt, unsigned int check)
+-{
+-	if (mnt < 0)
+-		mnt = 0;
+-	if (!mnt && !check)
+-		return;
+-	printf(_("This filesystem will be automatically "
+-		 "checked every %d mounts or\n"
+-		 "%g days, whichever comes first.  "
+-		 "Use tune2fs -c or -i to override.\n"),
+-	       mnt, ((double) check) / (3600 * 24));
+-}
+-
+-void dump_mmp_msg(struct mmp_struct *mmp, const char *msg)
+-{
+-
+-	if (msg)
+-		printf("MMP check failed: %s\n", msg);
+-	if (mmp) {
+-		time_t t = mmp->mmp_time;
+-
+-		printf("MMP error info: last update: %s node: %s device: %s\n",
+-		       ctime(&t), mmp->mmp_nodename, mmp->mmp_bdevname);
+-	}
+-}
+diff --git a/external/e2fsprogs/misc/util.h b/external/e2fsprogs/misc/util.h
+index f872c38c4c11b19c6397525cb9411f7b1377cbf0..bee52124796c2d8153fbd22c66b2de7457245640 100644
+--- a/external/e2fsprogs/misc/util.h
++++ b/external/e2fsprogs/misc/util.h
+@@ -1,8 +1,7 @@
+ /*
+- * util.h --- header file defining prototypes for helper functions
+- * used by tune2fs and mke2fs
++ * util.c --- helper functions used by tune2fs and mke2fs
+  *
+- * Copyright 2000 by Theodore Ts'o.
++ * Copyright 1995, 1996, 1997, 1998, 1999, 2000 by Theodore Ts'o.
+  *
+  * %Begin-Header%
+  * This file may be redistributed under the terms of the GNU Public
+@@ -10,18 +9,299 @@
+  * %End-Header%
+  */
+ 
+-extern int	 journal_size;
+-extern int	 journal_flags;
+-extern char	*journal_device;
++#define _LARGEFILE_SOURCE
++#define _LARGEFILE64_SOURCE
++
++#include <stdio.h>
++#include <string.h>
++#ifdef HAVE_ERRNO_H
++#include <errno.h>
++#endif
++#ifdef HAVE_LINUX_MAJOR_H
++#include <linux/major.h>
++#endif
++#ifdef HAVE_SYS_STAT_H
++#include <sys/stat.h>
++#endif
++#include <time.h>
++
++#include "et/com_err.h"
++#include "e2p/e2p.h"
++#include "ext2fs/ext2_fs.h"
++#include "ext2fs/ext2fs.h"
++#include "nls-enable.h"
++#include "blkid/blkid.h"
++
++extern int      journal_size;
++extern int      journal_flags;
++extern char    *journal_device;
+ 
+ #ifndef HAVE_STRCASECMP
+-extern int strcasecmp (char *s1, char *s2);
+-#endif
+-extern char *get_progname(char *argv_zero);
+-extern void proceed_question(void);
+-extern void check_plausibility(const char *device);
+-extern void parse_journal_opts(const char *opts);
+-extern void check_mount(const char *device, int force, const char *type);
+-extern unsigned int figure_journal_size(int size, ext2_filsys fs);
+-extern void print_check_message(int, unsigned int);
+-extern void dump_mmp_msg(struct mmp_struct *mmp, const char *msg);
++int strcasecmp (char *s1, char *s2)
++{
++	while (*s1 && *s2) {
++		int ch1 = *s1++, ch2 = *s2++;
++		if (isupper (ch1))
++			ch1 = tolower (ch1);
++		if (isupper (ch2))
++			ch2 = tolower (ch2);
++		if (ch1 != ch2)
++			return ch1 - ch2;
++	}
++	return *s1 ? 1 : *s2 ? -1 : 0;
++}
++#endif
++
++/*
++ * Given argv[0], return the program name.
++ */
++static inline char *get_progname(char *argv_zero)
++{
++	char	*cp;
++
++	cp = strrchr(argv_zero, '/');
++	if (!cp )
++		return argv_zero;
++	else
++		return cp+1;
++}
++
++static inline void proceed_question(void)
++{
++	char buf[256];
++	const char *short_yes = _("yY");
++
++	fflush(stdout);
++	fflush(stderr);
++	fputs(_("Proceed anyway? (y,n) "), stdout);
++	buf[0] = 0;
++	if (!fgets(buf, sizeof(buf), stdin) ||
++	    strchr(short_yes, buf[0]) == 0)
++		exit(1);
++}
++
++static inline void check_plausibility(const char *device)
++{
++	int val;
++	ext2fs_struct_stat s;
++
++	val = ext2fs_stat(device, &s);
++
++	if(val == -1) {
++		fprintf(stderr, _("Could not stat %s --- %s\n"),
++			device, error_message(errno));
++		if (errno == ENOENT)
++			fputs(_("\nThe device apparently does not exist; "
++				"did you specify it correctly?\n"), stderr);
++		exit(1);
++	}
++#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
++	/* On FreeBSD, all disk devices are character specials */
++	if (!S_ISBLK(s.st_mode) && !S_ISCHR(s.st_mode))
++#else
++	if (!S_ISBLK(s.st_mode))
++#endif
++	{
++		printf(_("%s is not a block special device.\n"), device);
++		proceed_question();
++		return;
++	}
++
++#ifdef HAVE_LINUX_MAJOR_H
++#ifndef MAJOR
++#define MAJOR(dev)	((dev)>>8)
++#define MINOR(dev)	((dev) & 0xff)
++#endif
++#ifndef SCSI_BLK_MAJOR
++#ifdef SCSI_DISK0_MAJOR
++#ifdef SCSI_DISK8_MAJOR
++#define SCSI_DISK_MAJOR(M) ((M) == SCSI_DISK0_MAJOR || \
++  ((M) >= SCSI_DISK1_MAJOR && (M) <= SCSI_DISK7_MAJOR) || \
++  ((M) >= SCSI_DISK8_MAJOR && (M) <= SCSI_DISK15_MAJOR))
++#else
++#define SCSI_DISK_MAJOR(M) ((M) == SCSI_DISK0_MAJOR || \
++  ((M) >= SCSI_DISK1_MAJOR && (M) <= SCSI_DISK7_MAJOR))
++#endif /* defined(SCSI_DISK8_MAJOR) */
++#define SCSI_BLK_MAJOR(M) (SCSI_DISK_MAJOR((M)) || (M) == SCSI_CDROM_MAJOR)
++#else
++#define SCSI_BLK_MAJOR(M)  ((M) == SCSI_DISK_MAJOR || (M) == SCSI_CDROM_MAJOR)
++#endif /* defined(SCSI_DISK0_MAJOR) */
++#endif /* defined(SCSI_BLK_MAJOR) */
++	if (((MAJOR(s.st_rdev) == HD_MAJOR &&
++	      MINOR(s.st_rdev)%64 == 0) ||
++	     (SCSI_BLK_MAJOR(MAJOR(s.st_rdev)) &&
++	      MINOR(s.st_rdev)%16 == 0))) {
++		printf(_("%s is entire device, not just one partition!\n"),
++		       device);
++		proceed_question();
++	}
++#endif
++}
++
++static inline void check_mount(const char *device, int force, const char *type)
++{
++	errcode_t	retval;
++	int		mount_flags;
++
++	retval = ext2fs_check_if_mounted(device, &mount_flags);
++	if (retval) {
++		com_err("ext2fs_check_if_mount", retval,
++			_("while determining whether %s is mounted."),
++			device);
++		return;
++	}
++	if (mount_flags & EXT2_MF_MOUNTED) {
++		fprintf(stderr, _("%s is mounted; "), device);
++		if (force >= 2) {
++			fputs(_("mke2fs forced anyway.  Hope /etc/mtab is "
++				"incorrect.\n"), stderr);
++			return;
++		}
++	abort_mke2fs:
++		fprintf(stderr, _("will not make a %s here!\n"), type);
++		exit(1);
++	}
++	if (mount_flags & EXT2_MF_BUSY) {
++		fprintf(stderr, _("%s is apparently in use by the system; "),
++			device);
++		if (force >= 2) {
++			fputs(_("mke2fs forced anyway.\n"), stderr);
++			return;
++		}
++		goto abort_mke2fs;
++	}
++}
++
++static inline void parse_journal_opts(const char *opts)
++{
++	char	*buf, *token, *next, *p, *arg;
++	int	len;
++	int	journal_usage = 0;
++
++	len = strlen(opts);
++	buf = malloc(len+1);
++	if (!buf) {
++		fputs(_("Couldn't allocate memory to parse journal "
++			"options!\n"), stderr);
++		exit(1);
++	}
++	strcpy(buf, opts);
++	for (token = buf; token && *token; token = next) {
++		p = strchr(token, ',');
++		next = 0;
++		if (p) {
++			*p = 0;
++			next = p+1;
++		}
++		arg = strchr(token, '=');
++		if (arg) {
++			*arg = 0;
++			arg++;
++		}
++#if 0
++		printf("Journal option=%s, argument=%s\n", token,
++		       arg ? arg : "NONE");
++#endif
++		if (strcmp(token, "device") == 0) {
++			journal_device = blkid_get_devname(NULL, arg, NULL);
++			if (!journal_device) {
++				if (arg)
++					fprintf(stderr, _("\nCould not find "
++						"journal device matching %s\n"),
++						arg);
++				journal_usage++;
++				continue;
++			}
++		} else if (strcmp(token, "size") == 0) {
++			if (!arg) {
++				journal_usage++;
++				continue;
++			}
++			journal_size = strtoul(arg, &p, 0);
++			if (*p)
++				journal_usage++;
++		} else if (strcmp(token, "v1_superblock") == 0) {
++			journal_flags |= EXT2_MKJOURNAL_V1_SUPER;
++			continue;
++		} else
++			journal_usage++;
++	}
++	if (journal_usage) {
++		fputs(_("\nBad journal options specified.\n\n"
++			"Journal options are separated by commas, "
++			"and may take an argument which\n"
++			"\tis set off by an equals ('=') sign.\n\n"
++			"Valid journal options are:\n"
++			"\tsize=<journal size in megabytes>\n"
++			"\tdevice=<journal device>\n\n"
++			"The journal size must be between "
++			"1024 and 10240000 filesystem blocks.\n\n"), stderr);
++		free(buf);
++		exit(1);
++	}
++	free(buf);
++}
++
++/*
++ * Determine the number of journal blocks to use, either via
++ * user-specified # of megabytes, or via some intelligently selected
++ * defaults.
++ *
++ * Find a reasonable journal file size (in blocks) given the number of blocks
++ * in the filesystem.  For very small filesystems, it is not reasonable to
++ * have a journal that fills more than half of the filesystem.
++ */
++static inline unsigned int figure_journal_size(int size, ext2_filsys fs)
++{
++	int j_blocks;
++
++	j_blocks = ext2fs_default_journal_size(ext2fs_blocks_count(fs->super));
++	if (j_blocks < 0) {
++		fputs(_("\nFilesystem too small for a journal\n"), stderr);
++		return 0;
++	}
++
++	if (size > 0) {
++		j_blocks = size * 1024 / (fs->blocksize	/ 1024);
++		if (j_blocks < 1024 || j_blocks > 10240000) {
++			fprintf(stderr, _("\nThe requested journal "
++				"size is %d blocks; it must be\n"
++				"between 1024 and 10240000 blocks.  "
++				"Aborting.\n"),
++				j_blocks);
++			exit(1);
++		}
++		if ((unsigned) j_blocks > ext2fs_free_blocks_count(fs->super) / 2) {
++			fputs(_("\nJournal size too big for filesystem.\n"),
++			      stderr);
++			exit(1);
++		}
++	}
++	return j_blocks;
++}
++
++static inline void print_check_message(int mnt, unsigned int check)
++{
++	if (mnt < 0)
++		mnt = 0;
++	if (!mnt && !check)
++		return;
++	printf(_("This filesystem will be automatically "
++		 "checked every %d mounts or\n"
++		 "%g days, whichever comes first.  "
++		 "Use tune2fs -c or -i to override.\n"),
++	       mnt, ((double) check) / (3600 * 24));
++}
++
++static inline void dump_mmp_msg(struct mmp_struct *mmp, const char *msg)
++{
++
++	if (msg)
++		printf("MMP check failed: %s\n", msg);
++	if (mmp) {
++		time_t t = mmp->mmp_time;
++
++		printf("MMP error info: last update: %s node: %s device: %s\n",
++		       ctime(&t), mmp->mmp_nodename, mmp->mmp_bdevname);
++	}
++}
+diff --git a/external/e2fsprogs/resize/Android.mk b/external/e2fsprogs/resize/Android.mk
+index 42b25cecc1b0b58ac46137c12c26868e0c356353..047859e1e015b3b96636ff8f6adc1366e0027fa1 100644
+--- a/external/e2fsprogs/resize/Android.mk
++++ b/external/e2fsprogs/resize/Android.mk
+@@ -58,6 +58,19 @@ include $(BUILD_EXECUTABLE)
+ 
+ include $(CLEAR_VARS)
+ 
++LOCAL_SRC_FILES := $(resize2fs_src_files)
++LOCAL_C_INCLUDES := $(resize2fs_c_includes)
++LOCAL_CFLAGS := $(resize2fs_cflags)
++LOCAL_STATIC_LIBRARIES := $(resize2fs_shared_libraries)
++LOCAL_STATIC_LIBRARIES += $(resize2fs_system_shared_libraries)
++LOCAL_MODULE := resize2fs_static
++LOCAL_MODULE_TAGS := optional
++LOCAL_MODULE_PATH := $(PRODUCT_OUT)/install/bin
++LOCAL_FORCE_STATIC_EXECUTABLE := true
++include $(BUILD_EXECUTABLE)
++
++include $(CLEAR_VARS)
++
+ LOCAL_SRC_FILES := $(resize2fs_src_files)
+ LOCAL_C_INCLUDES := $(resize2fs_c_includes)
+ LOCAL_CFLAGS := $(resize2fs_cflags)

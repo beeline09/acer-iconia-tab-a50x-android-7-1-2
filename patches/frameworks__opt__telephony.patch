@@ -1,0 +1,1734 @@
+diff --git a/frameworks/opt/telephony/Android.mk b/frameworks/opt/telephony/Android.mk
+index add14fa6349bc3be0b8b8c607c50d1bb6c491095..bd052e6047cddc2895e1b58b13c3fbd07b91cfe8 100644
+--- a/frameworks/opt/telephony/Android.mk
++++ b/frameworks/opt/telephony/Android.mk
+@@ -26,6 +26,11 @@ LOCAL_SRC_FILES := $(call all-java-files-under, src/java) \
+ 	$(call all-proto-files-under, proto)
+ 
+ LOCAL_JAVA_LIBRARIES := voip-common ims-common
++
++ifneq ($(BOARD_RIL_CLASS),)
++LOCAL_SRC_FILES += $(call find-other-java-files,$(BOARD_RIL_CLASS))
++endif
++
+ LOCAL_MODULE_TAGS := optional
+ LOCAL_MODULE := telephony-common
+ LOCAL_PROTOC_OPTIMIZE_TYPE := nano
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/BaseCommands.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/BaseCommands.java
+index df91cebea79dc1a4ccc29b3b99aa31ffe3511418..341fcfce4c235a8ac51f60a08627b449e720acd7 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/BaseCommands.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/BaseCommands.java
+@@ -88,6 +88,7 @@ public abstract class BaseCommands implements CommandsInterface {
+     protected Registrant mCatProCmdRegistrant;
+     protected Registrant mCatEventRegistrant;
+     protected Registrant mCatCallSetUpRegistrant;
++    protected Registrant mCatSendSmsResultRegistrant;
+     protected Registrant mIccSmsFullRegistrant;
+     protected Registrant mEmergencyCallbackModeRegistrant;
+     protected Registrant mRingRegistrant;
+@@ -451,6 +452,15 @@ public abstract class BaseCommands implements CommandsInterface {
+         }
+     }
+ 
++    // For Samsung STK
++    public void setOnCatSendSmsResult(Handler h, int what, Object obj) {
++        mCatSendSmsResultRegistrant = new Registrant(h, what, obj);
++    }
++
++    public void unSetOnCatSendSmsResult(Handler h) {
++        mCatSendSmsResultRegistrant.clear();
++    }
++
+     @Override
+     public void setOnIccSmsFull(Handler h, int what, Object obj) {
+         mIccSmsFullRegistrant = new Registrant (h, what, obj);
+@@ -848,8 +858,7 @@ public abstract class BaseCommands implements CommandsInterface {
+         return mRilVersion;
+     }
+ 
+-    public void setUiccSubscription(int slotId, int appIndex, int subId, int subStatus,
+-            Message response) {
++    public void setUiccSubscription(int appIndex, boolean activate, Message response) {
+     }
+ 
+     public void setDataAllowed(boolean allowed, Message response) {
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/CommandsInterface.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/CommandsInterface.java
+index f23905a9675889760d6899421735f17772f589ca..bcc82dee579952f92e7dce5bb1a8b087be1cb478 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/CommandsInterface.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/CommandsInterface.java
+@@ -1903,20 +1903,15 @@ public interface CommandsInterface {
+    /**
+      * Sets user selected subscription at Modem.
+      *
+-     * @param slotId
+-     *          Slot.
+      * @param appIndex
+      *          Application index in the card.
+-     * @param subId
+-     *          Indicates subscription 0 or subscription 1.
+-     * @param subStatus
+-     *          Activation status, 1 = activate and 0 = deactivate.
++     * @param activate
++     *          Whether to activate or deactivate the subscription
+      * @param result
+      *          Callback message contains the information of SUCCESS/FAILURE.
+      */
+     // FIXME Update the doc and consider modifying the request to make more generic.
+-    public void setUiccSubscription(int slotId, int appIndex, int subId, int subStatus,
+-            Message result);
++    public void setUiccSubscription(int appIndex, boolean activate, Message result);
+ 
+     /**
+      * Tells the modem if data is allowed or not.
+@@ -2052,4 +2047,16 @@ public interface CommandsInterface {
+      * @param h handler to be removed
+      */
+     public void unregisterForPcoData(Handler h);
++
++    /**
++     * @hide
++     * samsung stk service implementation - set up registrant for sending
++     * sms send result from modem(RIL) to catService
++     */
++    void setOnCatSendSmsResult(Handler h, int what, Object obj);
++
++    /**
++     * @hide
++     */
++    void unSetOnCatSendSmsResult(Handler h);
+ }
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/PhoneFactory.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/PhoneFactory.java
+index aec3d8e4e0c3e9f6a0ddfa2165ac93d2ccb1facd..ad9c28d4d9a90c977894b23bfe5d94aefe9c1631 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/PhoneFactory.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/PhoneFactory.java
+@@ -46,6 +46,7 @@ import com.android.internal.util.IndentingPrintWriter;
+ 
+ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
++import java.lang.reflect.Constructor;
+ import java.util.HashMap;
+ 
+ /**
+@@ -140,6 +141,8 @@ public class PhoneFactory {
+                 sPhones = new Phone[numPhones];
+                 sCommandsInterfaces = new RIL[numPhones];
+                 sTelephonyNetworkFactories = new TelephonyNetworkFactory[numPhones];
++                String sRILClassname = SystemProperties.get("ro.telephony.ril_class", "RIL").trim();
++                Rlog.i(LOG_TAG, "RILClassname is " + sRILClassname);
+ 
+                 for (int i = 0; i < numPhones; i++) {
+                     // reads the system properties and makes commandsinterface
+@@ -147,8 +150,20 @@ public class PhoneFactory {
+                     networkModes[i] = RILConstants.PREFERRED_NETWORK_MODE;
+ 
+                     Rlog.i(LOG_TAG, "Network Mode set to " + Integer.toString(networkModes[i]));
+-                    sCommandsInterfaces[i] = new RIL(context, networkModes[i],
+-                            cdmaSubscription, i);
++                    // Use reflection to construct the RIL class (defaults to RIL)
++                    try {
++                        sCommandsInterfaces[i] = instantiateCustomRIL(
++                                sRILClassname, context, networkModes[i], cdmaSubscription, i);
++                    } catch (Exception e) {
++                        // 6 different types of exceptions are thrown here that it's easier to just
++                        // catch Exception as our "error handling" is the same. Yes, we're blocking
++                        // the whole thing and making the radio unusable. That's by design.
++                        // The log message should make it clear why the radio is broken
++                        while (true) {
++                            Rlog.e(LOG_TAG, "Unable to construct custom RIL class", e);
++                            try { Thread.sleep(10000); } catch (InterruptedException ie) {}
++                        }
++                    }
+                 }
+                 Rlog.i(LOG_TAG, "Creating SubscriptionController");
+                 SubscriptionController.init(context, sCommandsInterfaces);
+@@ -232,6 +247,16 @@ public class PhoneFactory {
+         }
+     }
+ 
++    private static <T> T instantiateCustomRIL(String sRILClassname, Context context,
++                                        int networkMode, int cdmaSubscription, Integer instanceId)
++                                        throws Exception {
++        Class<?> clazz = Class.forName("com.android.internal.telephony." + sRILClassname);
++        Constructor<?> constructor = clazz.getConstructor(
++                                            Context.class, int.class, int.class, Integer.class);
++        return (T) clazz.cast(constructor.newInstance(
++                                            context, networkMode, cdmaSubscription, instanceId));
++    }
++
+     public static Phone getDefaultPhone() {
+         synchronized (sLockProxyPhones) {
+             if (!sMadeDefaults) {
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/RIL.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/RIL.java
+index 2e50b2f70fa48ec0aef9bda3f6d2a59f3c163e4e..1cb954fc8833d1ddc3438b4ddc3195bc1e3d4580 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/RIL.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/RIL.java
+@@ -20,6 +20,7 @@ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
++import android.content.res.Resources;
+ import android.hardware.display.DisplayManager;
+ import android.net.ConnectivityManager;
+ import android.net.LocalSocket;
+@@ -238,7 +239,7 @@ class RILRequest {
+  *
+  * {@hide}
+  */
+-public final class RIL extends BaseCommands implements CommandsInterface {
++public class RIL extends BaseCommands implements CommandsInterface {
+     static final String RILJ_LOG_TAG = "RILJ";
+     // Have a separate wakelock instance for Ack
+     static final String RILJ_ACK_WAKELOCK_NAME = "RILJ_ACK_WL";
+@@ -297,10 +298,16 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+     // When we are testing emergency calls
+     AtomicBoolean mTestingEmergencyCall = new AtomicBoolean(false);
+ 
+-    private Integer mInstanceId;
++    protected Integer mInstanceId;
++    private List<String> mOldRilFeatures;
+ 
+     private TelephonyMetrics mMetrics = TelephonyMetrics.getInstance();
+ 
++    // Number of per-network elements expected in QUERY_AVAILABLE_NETWORKS's response.
++    // 4 elements is default, but many RILs actually return 5, making it impossible to
++    // divide the response array without prior knowledge of the number of elements.
++    protected int mQANElements = SystemProperties.getInt("ro.ril.telephony.mqanelements", 4);
++
+     //***** Events
+ 
+     static final int EVENT_SEND                 = 1;
+@@ -610,10 +617,10 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return messageLength;
+     }
+ 
+-    class RILReceiver implements Runnable {
++    protected class RILReceiver implements Runnable {
+         byte[] buffer;
+ 
+-        RILReceiver() {
++        protected RILReceiver() {
+             buffer = new byte[RIL_MAX_COMMAND_BYTES];
+         }
+ 
+@@ -753,6 +760,9 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         mPhoneType = RILConstants.NO_PHONE;
+         mInstanceId = instanceId;
+ 
++        final String oldRilFeatures = SystemProperties.get("ro.telephony.ril.config", "");
++        mOldRilFeatures = Arrays.asList(oldRilFeatures.split(","));
++
+         PowerManager pm = (PowerManager)context.getSystemService(Context.POWER_SERVICE);
+         mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, RILJ_LOG_TAG);
+         mWakeLock.setReferenceCounted(false);
+@@ -776,7 +786,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+             riljLog("Not starting RILReceiver: wifi-only");
+         } else {
+             riljLog("Starting RILReceiver" + mInstanceId);
+-            mReceiver = new RILReceiver();
++            mReceiver = createRILReceiver();
+             mReceiverThread = new Thread(mReceiver, "RILReceiver" + mInstanceId);
+             mReceiverThread.start();
+ 
+@@ -798,6 +808,10 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         tdc.registerRIL(this);
+     }
+ 
++    protected RILReceiver createRILReceiver() {
++        return new RILReceiver();
++    }
++
+     //***** CommandsInterface implementation
+ 
+     @Override
+@@ -843,19 +857,17 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         send(rr);
+     }
+ 
+-    public void setUiccSubscription(int slotId, int appIndex, int subId,
+-            int subStatus, Message result) {
++    public void setUiccSubscription(int appIndex, boolean activate, Message result) {
+         //Note: This RIL request is also valid for SIM and RUIM (ICC card)
+         RILRequest rr = RILRequest.obtain(RIL_REQUEST_SET_UICC_SUBSCRIPTION, result);
+ 
+         if (RILJ_LOGD) riljLog(rr.serialString() + "> " + requestToString(rr.mRequest)
+-                + " slot: " + slotId + " appIndex: " + appIndex
+-                + " subId: " + subId + " subStatus: " + subStatus);
++                + " appIndex: " + appIndex + " activate: " + activate);
+ 
+-        rr.mParcel.writeInt(slotId);
++        rr.mParcel.writeInt(mInstanceId);
+         rr.mParcel.writeInt(appIndex);
+-        rr.mParcel.writeInt(subId);
+-        rr.mParcel.writeInt(subStatus);
++        rr.mParcel.writeInt(mInstanceId);
++        rr.mParcel.writeInt(activate ? 1 : 0);
+ 
+         send(rr);
+     }
+@@ -1090,7 +1102,10 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+     getIMSIForApp(String aid, Message result) {
+         RILRequest rr = RILRequest.obtain(RIL_REQUEST_GET_IMSI, result);
+ 
+-        rr.mParcel.writeInt(1);
++        boolean writeAidOnly = needsOldRilFeature("writeaidonly");
++        if (!writeAidOnly) {
++            rr.mParcel.writeInt(1);
++        }
+         rr.mParcel.writeString(aid);
+ 
+         if (RILJ_LOGD) riljLog(rr.serialString() +
+@@ -2409,7 +2424,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
+-    private void sendScreenState(boolean on) {
++    protected void sendScreenState(boolean on) {
+         RILRequest rr = RILRequest.obtain(RIL_REQUEST_SCREEN_STATE, null);
+         rr.mParcel.writeInt(1);
+         rr.mParcel.writeInt(on ? 1 : 0);
+@@ -2428,13 +2443,21 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         updateScreenState();
+    }
+ 
+-    private RadioState getRadioStateFromInt(int stateInt) {
++    protected RadioState getRadioStateFromInt(int stateInt) {
+         RadioState state;
+ 
+         /* RIL_RadioState ril.h */
+         switch(stateInt) {
+             case 0: state = RadioState.RADIO_OFF; break;
+             case 1: state = RadioState.RADIO_UNAVAILABLE; break;
++            case 2:
++            case 3:
++            case 4:
++            case 5:
++            case 6:
++            case 7:
++            case 8:
++            case 9:
+             case 10: state = RadioState.RADIO_ON; break;
+ 
+             default:
+@@ -2444,7 +2467,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return state;
+     }
+ 
+-    private void switchToRadioState(RadioState newState) {
++    protected void switchToRadioState(RadioState newState) {
+         setRadioState(newState);
+     }
+ 
+@@ -2457,7 +2480,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+      * happen often.
+      */
+ 
+-    private void
++    protected void
+     acquireWakeLock(RILRequest rr, int wakeLockType) {
+         synchronized(rr) {
+             if(rr.mWakeLockType != INVALID_WAKELOCK) {
+@@ -2541,7 +2564,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
+-    private void
++    protected void
+     send(RILRequest rr) {
+         Message msg;
+ 
+@@ -2556,7 +2579,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         msg.sendToTarget();
+     }
+ 
+-    private void
++    protected void
+     processResponse (Parcel p) {
+         int type;
+ 
+@@ -2597,7 +2620,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+      * @param error is the RIL_Errno sent back
+      * @param loggable true means to print all requests in mRequestList
+      */
+-    private void clearRequestList(int error, boolean loggable) {
++    protected void clearRequestList(int error, boolean loggable) {
+         RILRequest rr;
+         synchronized (mRequestList) {
+             int count = mRequestList.size();
+@@ -2621,7 +2644,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
+-    private RILRequest findAndRemoveRequestFromList(int serial) {
++    protected RILRequest findAndRemoveRequestFromList(int serial) {
+         RILRequest rr = null;
+         synchronized (mRequestList) {
+             rr = mRequestList.get(serial);
+@@ -2649,7 +2672,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
+-    private RILRequest
++    protected RILRequest
+     processSolicited (Parcel p, int type) {
+         int serial, error;
+         boolean found = false;
+@@ -2933,7 +2956,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return rr;
+     }
+ 
+-    private RadioCapability makeStaticRadioCapability() {
++    protected RadioCapability makeStaticRadioCapability() {
+         // default to UNKNOWN so we fail fast.
+         int raf = RadioAccessFamily.RAF_UNKNOWN;
+ 
+@@ -3032,7 +3055,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return s;
+     }
+ 
+-    private void
++    protected void
+     processUnsolicited (Parcel p, int type) {
+         int response;
+         Object ret;
+@@ -3469,6 +3492,9 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+ 
+                 // Initial conditions
+                 setRadioPower(false, null);
++                if (needsOldRilFeature("setPrefNwTypeOnUnsolConnected")) {
++                    setPreferredNetworkType(mPreferredNetworkType, null);
++                }
+                 setCdmaSubscriptionSource(mCdmaSubscription, null);
+                 setCellInfoListRate(Integer.MAX_VALUE, null);
+                 notifyRegistrantsRilConnectionChanged(((int[])ret)[0]);
+@@ -3555,7 +3581,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+      *
+      * @param rilVer is the version of the ril or -1 if disconnected.
+      */
+-    private void notifyRegistrantsRilConnectionChanged(int rilVer) {
++    protected void notifyRegistrantsRilConnectionChanged(int rilVer) {
+         mRilVersion = rilVer;
+         if (mRilConnectedRegistrants != null) {
+             mRilConnectedRegistrants.notifyRegistrants(
+@@ -3563,7 +3589,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
+-    private Object
++    protected Object
+     responseInts(Parcel p) {
+         int numInts;
+         int response[];
+@@ -3579,7 +3605,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseFailCause(Parcel p) {
+         LastCallFailCause failCause = new LastCallFailCause();
+         failCause.causeCode = p.readInt();
+@@ -3589,12 +3615,12 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return failCause;
+     }
+ 
+-    private Object
++    protected Object
+     responseVoid(Parcel p) {
+         return null;
+     }
+ 
+-    private Object
++    protected Object
+     responseCallForward(Parcel p) {
+         int numInfos;
+         CallForwardInfo infos[];
+@@ -3617,7 +3643,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return infos;
+     }
+ 
+-    private Object
++    protected Object
+     responseSuppServiceNotification(Parcel p) {
+         SuppServiceNotification notification = new SuppServiceNotification();
+ 
+@@ -3630,7 +3656,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return notification;
+     }
+ 
+-    private Object
++    protected Object
+     responseCdmaSms(Parcel p) {
+         SmsMessage sms;
+         sms = SmsMessage.newFromParcel(p);
+@@ -3638,7 +3664,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return sms;
+     }
+ 
+-    private Object
++    protected Object
+     responseString(Parcel p) {
+         String response;
+ 
+@@ -3647,7 +3673,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseStrings(Parcel p) {
+         int num;
+         String response[];
+@@ -3657,7 +3683,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseRaw(Parcel p) {
+         int num;
+         byte response[];
+@@ -3667,7 +3693,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseSMS(Parcel p) {
+         int messageRef, errorCode;
+         String ackPDU;
+@@ -3682,7 +3708,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+     }
+ 
+ 
+-    private Object
++    protected Object
+     responseICC_IO(Parcel p) {
+         int sw1, sw2;
+         Message ret;
+@@ -3700,7 +3726,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return new IccIoResult(sw1, sw2, s);
+     }
+ 
+-    private Object
++    protected Object
+     responseICC_IOBase64(Parcel p) {
+         int sw1, sw2;
+         Message ret;
+@@ -3719,7 +3745,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+                 ? android.util.Base64.decode(s, android.util.Base64.DEFAULT) : (byte[]) null);
+     }
+ 
+-    private Object
++    protected Object
+     responseIccCardStatus(Parcel p) {
+         IccCardApplicationStatus appStatus;
+ 
+@@ -3751,7 +3777,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return cardStatus;
+     }
+ 
+-    private Object
++    protected Object
+     responseSimRefresh(Parcel p) {
+         IccRefreshResponse response = new IccRefreshResponse();
+ 
+@@ -3761,7 +3787,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseCallList(Parcel p) {
+         int num;
+         int voiceSettings;
+@@ -3839,7 +3865,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private DataCallResponse getDataCallResponse(Parcel p, int version) {
++    protected DataCallResponse getDataCallResponse(Parcel p, int version) {
+         DataCallResponse dataCall = new DataCallResponse();
+ 
+         dataCall.version = version;
+@@ -3847,10 +3873,15 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+             dataCall.cid = p.readInt();
+             dataCall.active = p.readInt();
+             dataCall.type = p.readString();
++            if (version < 4) p.readString(); // APN not used
+             String addresses = p.readString();
+             if (!TextUtils.isEmpty(addresses)) {
+                 dataCall.addresses = addresses.split(" ");
+             }
++            // DataCallState needs an ifname. Since we don't have one,
++            // use the name from the ThrottleService resource. (default = rmnet0)
++            dataCall.ifname = Resources.getSystem().getString(
++                    com.android.internal.R.string.config_datause_iface);
+         } else {
+             dataCall.status = p.readInt();
+             dataCall.suggestedRetryTime = p.readInt();
+@@ -3887,7 +3918,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return dataCall;
+     }
+ 
+-    private Object
++    protected Object
+     responseDataCallList(Parcel p) {
+         ArrayList<DataCallResponse> response;
+ 
+@@ -3904,7 +3935,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseSetupDataCall(Parcel p) {
+         int ver = p.readInt();
+         int num = p.readInt();
+@@ -3958,20 +3989,20 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return dataCall;
+     }
+ 
+-    private Object
++    protected Object
+     responseOperatorInfos(Parcel p) {
+         String strings[] = (String [])responseStrings(p);
+         ArrayList<OperatorInfo> ret;
+ 
+-        if (strings.length % 4 != 0) {
++        if (strings.length % mQANElements != 0) {
+             throw new RuntimeException(
+                 "RIL_REQUEST_QUERY_AVAILABLE_NETWORKS: invalid response. Got "
+-                + strings.length + " strings, expected multible of 4");
++                + strings.length + " strings, expected multiple of " + mQANElements);
+         }
+ 
+-        ret = new ArrayList<OperatorInfo>(strings.length / 4);
++        ret = new ArrayList<OperatorInfo>(strings.length / mQANElements);
+ 
+-        for (int i = 0 ; i < strings.length ; i += 4) {
++        for (int i = 0 ; i < strings.length ; i += mQANElements) {
+             ret.add (
+                 new OperatorInfo(
+                     strings[i+0],
+@@ -3983,7 +4014,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return ret;
+     }
+ 
+-    private Object
++    protected Object
+     responseCellList(Parcel p) {
+        int num, rssi;
+        String location;
+@@ -4011,7 +4042,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+        return response;
+     }
+ 
+-    private Object responseGetPreferredNetworkType(Parcel p) {
++    protected Object responseGetPreferredNetworkType(Parcel p) {
+        int [] response = (int[]) responseInts(p);
+ 
+        if (response.length >= 1) {
+@@ -4023,7 +4054,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+        return response;
+     }
+ 
+-    private Object responseGmsBroadcastConfig(Parcel p) {
++    protected Object responseGmsBroadcastConfig(Parcel p) {
+         int num;
+         ArrayList<SmsBroadcastConfigInfo> response;
+         SmsBroadcastConfigInfo info;
+@@ -4045,7 +4076,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseCdmaBroadcastConfig(Parcel p) {
+         int numServiceCategories;
+         int response[];
+@@ -4084,7 +4115,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseSignalStrength(Parcel p) {
+         // Assume this is gsm, but doesn't matter as ServiceStateTracker
+         // sets the proper value.
+@@ -4092,7 +4123,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return signalStrength;
+     }
+ 
+-    private ArrayList<CdmaInformationRecords>
++    protected ArrayList<CdmaInformationRecords>
+     responseCdmaInformationRecord(Parcel p) {
+         int numberOfInfoRecs;
+         ArrayList<CdmaInformationRecords> response;
+@@ -4112,7 +4143,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private Object
++    protected Object
+     responseCdmaCallWaiting(Parcel p) {
+         CdmaCallWaitingNotification notification = new CdmaCallWaitingNotification();
+ 
+@@ -4131,7 +4162,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return notification;
+     }
+ 
+-    private Object
++    protected Object
+     responseCallRing(Parcel p){
+         char response[] = new char[4];
+ 
+@@ -4145,7 +4176,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-    private void
++    protected void
+     notifyRegistrantsCdmaInfoRec(CdmaInformationRecords infoRec) {
+         int response = RIL_UNSOL_CDMA_INFO_REC;
+         if (infoRec.record instanceof CdmaInformationRecords.CdmaDisplayInfoRec) {
+@@ -4193,7 +4224,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
+-    private ArrayList<CellInfo> responseCellInfoList(Parcel p) {
++    protected ArrayList<CellInfo> responseCellInfoList(Parcel p) {
+         int numberOfInfoRecs;
+         ArrayList<CellInfo> response;
+ 
+@@ -4212,7 +4243,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return response;
+     }
+ 
+-   private Object
++   protected Object
+    responseHardwareConfig(Parcel p) {
+       int num;
+       ArrayList<HardwareConfig> response;
+@@ -4250,7 +4281,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+       return response;
+    }
+ 
+-    private Object
++    protected Object
+     responseRadioCapability(Parcel p) {
+         int version = p.readInt();
+         int session = p.readInt();
+@@ -4270,7 +4301,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return rc;
+     }
+ 
+-    private Object responseLceData(Parcel p) {
++    protected Object responseLceData(Parcel p) {
+         final ArrayList<Integer> capacityResponse = new ArrayList<Integer>();
+         final int capacityDownKbps = p.readInt();
+         final int confidenceLevel = p.readByte();
+@@ -4287,7 +4318,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return capacityResponse;
+     }
+ 
+-    private Object responseLceStatus(Parcel p) {
++    protected Object responseLceStatus(Parcel p) {
+         final ArrayList<Integer> statusResponse = new ArrayList<Integer>();
+         final int lceStatus = (int)p.readByte();
+         final int actualInterval = p.readInt();
+@@ -4300,7 +4331,7 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         return statusResponse;
+     }
+ 
+-    private Object responseActivityData(Parcel p) {
++    protected Object responseActivityData(Parcel p) {
+         final int sleepModeTimeMs = p.readInt();
+         final int idleModeTimeMs = p.readInt();
+         int [] txModeTimeMs = new int[ModemActivityInfo.TX_POWER_LEVELS];
+@@ -4562,29 +4593,29 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+         }
+     }
+ 
+-    private void riljLog(String msg) {
++    protected void riljLog(String msg) {
+         Rlog.d(RILJ_LOG_TAG, msg
+                 + (mInstanceId != null ? (" [SUB" + mInstanceId + "]") : ""));
+     }
+ 
+-    private void riljLogv(String msg) {
++    protected void riljLogv(String msg) {
+         Rlog.v(RILJ_LOG_TAG, msg
+                 + (mInstanceId != null ? (" [SUB" + mInstanceId + "]") : ""));
+     }
+ 
+-    private void unsljLog(int response) {
++    protected void unsljLog(int response) {
+         riljLog("[UNSL]< " + responseToString(response));
+     }
+ 
+-    private void unsljLogMore(int response, String more) {
++    protected void unsljLogMore(int response, String more) {
+         riljLog("[UNSL]< " + responseToString(response) + " " + more);
+     }
+ 
+-    private void unsljLogRet(int response, Object ret) {
++    protected void unsljLogRet(int response, Object ret) {
+         riljLog("[UNSL]< " + responseToString(response) + " " + retToString(response, ret));
+     }
+ 
+-    private void unsljLogvRet(int response, Object ret) {
++    protected void unsljLogvRet(int response, Object ret) {
+         riljLogv("[UNSL]< " + responseToString(response) + " " + retToString(response, ret));
+     }
+ 
+@@ -4954,6 +4985,16 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+      */
+     @Override
+     public void iccOpenLogicalChannel(String AID, Message response) {
++        if (mRilVersion < 10) {
++            if (response != null) {
++                CommandException ex = new CommandException(
++                        CommandException.Error.REQUEST_NOT_SUPPORTED);
++                AsyncResult.forMessage(response, null, ex);
++                response.sendToTarget();
++            }
++            return;
++        }
++
+         RILRequest rr = RILRequest.obtain(RIL_REQUEST_SIM_OPEN_CHANNEL, response);
+         rr.mParcel.writeString(AID);
+ 
+@@ -4984,6 +5025,16 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+     @Override
+     public void iccTransmitApduLogicalChannel(int channel, int cla, int instruction,
+             int p1, int p2, int p3, String data, Message response) {
++        if (mRilVersion < 10) {
++            if (response != null) {
++                CommandException ex = new CommandException(
++                        CommandException.Error.REQUEST_NOT_SUPPORTED);
++                AsyncResult.forMessage(response, null, ex);
++                response.sendToTarget();
++            }
++            return;
++        }
++
+         if (channel <= 0) {
+             throw new RuntimeException(
+                 "Invalid channel in iccTransmitApduLogicalChannel: " + channel);
+@@ -5008,6 +5059,16 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+      */
+     private void iccTransmitApduHelper(int rilCommand, int channel, int cla,
+             int instruction, int p1, int p2, int p3, String data, Message response) {
++        if (mRilVersion < 10) {
++            if (response != null) {
++                CommandException ex = new CommandException(
++                        CommandException.Error.REQUEST_NOT_SUPPORTED);
++                AsyncResult.forMessage(response, null, ex);
++                response.sendToTarget();
++            }
++            return;
++        }
++
+         RILRequest rr = RILRequest.obtain(rilCommand, response);
+         rr.mParcel.writeInt(channel);
+         rr.mParcel.writeInt(cla);
+@@ -5193,5 +5254,9 @@ public final class RIL extends BaseCommands implements CommandsInterface {
+             riljLog(rr.serialString() + "> " + requestToString(rr.mRequest));
+         }
+         send(rr);
++	}
++
++    public boolean needsOldRilFeature(String feature) {
++        return mOldRilFeatures.contains(feature);
+     }
+ }
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CallControlResult.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CallControlResult.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2dbc0d477c7b603b0555ea793dc9183862b5ce2e
+--- /dev/null
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CallControlResult.java
+@@ -0,0 +1,44 @@
++/*
++ * Copyright (C) 2007 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.telephony.cat;
++
++
++public enum CallControlResult {
++
++    CALL_CONTROL_NO_CONTROL(0x00),
++    CALL_CONTROL_ALLOWED_NO_MOD(0x01),
++    CALL_CONTROL_NOT_ALLOWED(0x02),
++    CALL_CONTROL_ALLOWED_WITH_MOD(0x03);
++    private int mValue;
++
++    CallControlResult(int value) {
++        mValue = value;
++    }
++
++    public static CallControlResult fromInt(int value) {
++        for (CallControlResult e : CallControlResult.values()) {
++            if (e.mValue == value) {
++                return e;
++            }
++        }
++        return null;
++    }
++
++    public int value() {
++        return mValue;
++    }
++}
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CatService.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CatService.java
+index b5776a18ae0cffdd018d7248ece8bb1808e03fb9..864d814e68abc695446d32016594844796535fce 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CatService.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CatService.java
+@@ -95,6 +95,10 @@ public class CatService extends Handler implements AppInterface {
+     private UiccController mUiccController;
+     private CardState mCardState = CardState.CARDSTATE_ABSENT;
+ 
++    // Samsung STK
++    private int mTimeoutDest = 0;
++    private int mCallControlResultCode = 0;
++
+     // Service constants.
+     protected static final int MSG_ID_SESSION_END              = 1;
+     protected static final int MSG_ID_PROACTIVE_COMMAND        = 2;
+@@ -108,6 +112,8 @@ public class CatService extends Handler implements AppInterface {
+     protected static final int MSG_ID_ALPHA_NOTIFY   = 9;
+ 
+     static final int MSG_ID_RIL_MSG_DECODED          = 10;
++    static final int MSG_ID_TIMEOUT                  = 11; // Samsung STK
++    static final int MSG_ID_SEND_SMS_RESULT          = 12; // Samsung STK
+ 
+     // Events to signal SIM presence or absent in the device.
+     private static final int MSG_ID_ICC_RECORDS_LOADED       = 20;
+@@ -126,6 +132,14 @@ public class CatService extends Handler implements AppInterface {
+     private HandlerThread mHandlerThread;
+     private int mSlotId;
+ 
++    // Samsung STK SEND_SMS
++    static final int WAITING_SMS_RESULT = 2;
++    static final int WAITING_SMS_RESULT_TIME = 60000;
++
++    static final int SMS_SEND_OK = 0;
++    static final int SMS_SEND_FAIL = 32790;
++    static final int SMS_SEND_RETRY = 32810;
++
+     /* For multisim catservice should not be singleton */
+     private CatService(CommandsInterface ci, UiccCardApplication ca, IccRecords ir,
+             Context context, IccFileHandler fh, UiccCard ic, int slotId) {
+@@ -153,6 +167,7 @@ public class CatService extends Handler implements AppInterface {
+         mCmdIf.setOnCatProactiveCmd(this, MSG_ID_PROACTIVE_COMMAND, null);
+         mCmdIf.setOnCatEvent(this, MSG_ID_EVENT_NOTIFY, null);
+         mCmdIf.setOnCatCallSetUp(this, MSG_ID_CALL_SETUP, null);
++        mCmdIf.setOnCatSendSmsResult(this, MSG_ID_SEND_SMS_RESULT, null); // Samsung STK
+         //mCmdIf.setOnSimRefresh(this, MSG_ID_REFRESH, null);
+ 
+         mCmdIf.registerForIccRefresh(this, MSG_ID_ICC_REFRESH, null);
+@@ -246,6 +261,7 @@ public class CatService extends Handler implements AppInterface {
+             mCmdIf.unSetOnCatEvent(this);
+             mCmdIf.unSetOnCatCallSetUp(this);
+             mCmdIf.unSetOnCatCcAlphaNotify(this);
++            mCmdIf.unSetOnCatSendSmsResult(this);
+ 
+             mCmdIf.unregisterForIccRefresh(this);
+             if (mUiccController != null) {
+@@ -433,8 +449,17 @@ public class CatService extends Handler implements AppInterface {
+                 break;
+             case SEND_DTMF:
+             case SEND_SMS:
++                // Samsung STK
++                if (cmdParams instanceof SendSMSParams) {
++                    handleProactiveCommandSendSMS((SendSMSParams) cmdParams);
++                }
++                // Fall through
+             case SEND_SS:
+             case SEND_USSD:
++                // Samsung STK
++                if (cmdParams instanceof SendUSSDParams) {
++                    handleProactiveCommandSendUSSD((SendUSSDParams) cmdParams);
++                }
+                 if ((((DisplayTextParams)cmdParams).mTextMsg.text != null)
+                         && (((DisplayTextParams)cmdParams).mTextMsg.text.equals(STK_DEFAULT))) {
+                     message = mContext.getText(com.android.internal.R.string.sending);
+@@ -853,6 +878,82 @@ public class CatService extends Handler implements AppInterface {
+                 CatLog.d(this, "CAT Alpha message: msg.obj is null");
+             }
+             break;
++        case MSG_ID_TIMEOUT: // Should only be called for Samsung STK
++            if (mTimeoutDest == WAITING_SMS_RESULT) {
++                CatLog.d(this, "SMS SEND TIMEOUT");
++                if (CallControlResult.fromInt(mCallControlResultCode) ==
++                        CallControlResult.CALL_CONTROL_NOT_ALLOWED) {
++                    sendTerminalResponse(mCurrntCmd.mCmdDet,
++                            ResultCode.USIM_CALL_CONTROL_PERMANENT, true, 1, null);
++                } else {
++                    sendTerminalResponse(mCurrntCmd.mCmdDet,
++                            ResultCode.TERMINAL_CRNTLY_UNABLE_TO_PROCESS, false, 0, null);
++                }
++            }
++            break;
++        case MSG_ID_SEND_SMS_RESULT: // Samsung STK SEND_SMS
++            if (mContext.getResources().
++                        getBoolean(com.android.internal.R.bool.config_samsung_stk)) {
++                int[] sendResult;
++                AsyncResult ar;
++                CatLog.d(this, "handleMsg : MSG_ID_SEND_SMS_RESULT");
++                cancelTimeOut();
++                CatLog.d(this, "The Msg ID data:" + msg.what);
++                ar = (AsyncResult) msg.obj;
++                if (ar == null || ar.result == null || mCurrntCmd == null || mCurrntCmd.mCmdDet == null) {
++                    break;
++                }
++                sendResult = (int[]) ar.result;
++                if (sendResult.length == 0) {
++                    break;
++                }
++                switch (sendResult[0]) {
++                    default:
++                        CatLog.d(this, "SMS SEND GENERIC FAIL");
++                        if (CallControlResult.fromInt(mCallControlResultCode) ==
++                                CallControlResult.CALL_CONTROL_NOT_ALLOWED) {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet,
++                                    ResultCode.USIM_CALL_CONTROL_PERMANENT, true, 1, null);
++                        } else {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet,
++                                    ResultCode.TERMINAL_CRNTLY_UNABLE_TO_PROCESS, false, 0, null);
++                        }
++                        break;
++                    case SMS_SEND_OK: // '\0'
++                        CatLog.d(this, "SMS SEND OK");
++                        if (CallControlResult.fromInt(mCallControlResultCode) ==
++                                CallControlResult.CALL_CONTROL_NOT_ALLOWED) {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet,
++                                    ResultCode.USIM_CALL_CONTROL_PERMANENT, true, 1, null);
++                        } else {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet, ResultCode.OK, false, 0, null);
++                        }
++                        break;
++                    case SMS_SEND_FAIL:
++                        CatLog.d(this, "SMS SEND FAIL - MEMORY NOT AVAILABLE");
++                        if (CallControlResult.fromInt(mCallControlResultCode) ==
++                                CallControlResult.CALL_CONTROL_NOT_ALLOWED) {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet,
++                                    ResultCode.USIM_CALL_CONTROL_PERMANENT, true, 1, null);
++                        } else {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet,
++                                    ResultCode.TERMINAL_CRNTLY_UNABLE_TO_PROCESS, false, 0, null);
++                        }
++                        break;
++                    case SMS_SEND_RETRY:
++                        CatLog.d(this, "SMS SEND FAIL RETRY");
++                        if (CallControlResult.fromInt(mCallControlResultCode) ==
++                                CallControlResult.CALL_CONTROL_NOT_ALLOWED) {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet,
++                                    ResultCode.USIM_CALL_CONTROL_PERMANENT, true, 1, null);
++                        } else {
++                            sendTerminalResponse(mCurrntCmd.mCmdDet,
++                                    ResultCode.NETWORK_CRNTLY_UNABLE_TO_PROCESS, false, 0, null);
++                        }
++                        break;
++                    }
++            }
++            break;
+         default:
+             throw new AssertionError("Unrecognized CAT command: " + msg.what);
+         }
+@@ -1117,4 +1218,36 @@ public class CatService extends Handler implements AppInterface {
+             mCmdIf.reportStkServiceIsRunning(null);
+         }
+     }
++
++    /**
++     * Samsung STK SEND_SMS
++     * @param cmdPar
++     */
++    private void handleProactiveCommandSendSMS(SendSMSParams cmdPar) {
++        CatLog.d(this, "The smscaddress is: " + cmdPar.smscAddress);
++        CatLog.d(this, "The SMS tpdu is: " + cmdPar.pdu);
++        mCmdIf.sendSMS(cmdPar.smscAddress, cmdPar.pdu, null);
++        startTimeOut(WAITING_SMS_RESULT, WAITING_SMS_RESULT_TIME);
++    }
++
++    /**
++     * Samsung STK SEND_USSD
++     * @param cmdPar
++     */
++    private void handleProactiveCommandSendUSSD(SendUSSDParams cmdPar) {
++        CatLog.d(this, "The USSD is: " + cmdPar.ussdString);
++        mCmdIf.sendUSSD(cmdPar.ussdString, null);
++        // Sent USSD, let framework handle the rest
++    }
++
++    private void cancelTimeOut() {
++        removeMessages(MSG_ID_TIMEOUT);
++        mTimeoutDest = 0;
++    }
++
++    private void startTimeOut(int timeout, int delay) {
++        cancelTimeOut();
++        mTimeoutDest = timeout;
++        sendMessageDelayed(obtainMessage(MSG_ID_TIMEOUT), delay);
++    }
+ }
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParams.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParams.java
+index 7dfedab8fef7b0899a9a1c3f636921abe50fb64e..57fad977a149305ecc5af62aa179dfcc8a492a4d 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParams.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParams.java
+@@ -224,3 +224,24 @@ class BIPClientParams extends CommandParams {
+         return false;
+     }
+ }
++
++// Samsung STK
++class SendSMSParams extends DisplayTextParams {
++    String pdu;
++    String smscAddress;
++
++    SendSMSParams(CommandDetails cmdDet, TextMessage textmessage, String smscaddress, String smsPdu) {
++        super(cmdDet, textmessage);
++        smscAddress = smscaddress;
++        pdu = smsPdu;
++    }
++}
++
++class SendUSSDParams extends DisplayTextParams {
++    String ussdString;
++
++    SendUSSDParams(CommandDetails cmdDet, TextMessage textmessage, String ussdstring) {
++        super(cmdDet, textmessage);
++        ussdString = ussdstring;
++    }
++}
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java
+index 7cc94636ca237b3d6447460e4f489b2a0181c0eb..c52b096efa7b0474c42a895c3dfa5ff42ad36686 100755
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/CommandParamsFactory.java
+@@ -16,6 +16,7 @@
+ 
+ package com.android.internal.telephony.cat;
+ 
++import android.content.res.Resources;
+ import android.graphics.Bitmap;
+ import android.os.Handler;
+ import android.os.Message;
+@@ -727,7 +728,49 @@ class CommandParamsFactory extends Handler {
+         }
+ 
+         textMsg.responseNeeded = false;
+-        mCmdParams = new DisplayTextParams(cmdDet, textMsg);
++        // Samsung STK
++        if (Resources.getSystem().getBoolean(com.android.internal.R.bool.config_samsung_stk)) {
++            AppInterface.CommandType cmdType = AppInterface.CommandType.fromInt(cmdDet.typeOfCommand);
++            if (cmdType == AppInterface.CommandType.SEND_SMS) {
++                String smscAddress = null;
++                String pdu = null;
++
++                ctlv = searchForTag(ComprehensionTlvTag.ADDRESS, ctlvs);
++                if (ctlv != null) {
++                    smscAddress = ValueParser.retrieveSMSCaddress(ctlv);
++                    CatLog.d(this, "The smsc address is " + smscAddress);
++                }
++                else {
++                    CatLog.d(this, "The smsc address is null");
++                }
++
++                ctlv = searchForTag(ComprehensionTlvTag.SMS_TPDU, ctlvs);
++                if (ctlv != null) {
++                    pdu = ValueParser.retrieveSMSTPDU(ctlv);
++                    CatLog.d(this, "The SMS tpdu is " + pdu);
++                }
++                else {
++                    CatLog.d(this, "The SMS tpdu is null");
++                }
++                mCmdParams = new SendSMSParams(cmdDet, textMsg, smscAddress, pdu);
++            } else if (cmdType == AppInterface.CommandType.SEND_USSD) {
++                String ussdString = null;
++
++                ctlv = searchForTag(ComprehensionTlvTag.USSD_STRING, ctlvs);
++                if (ctlv != null) {
++                    ussdString = ValueParser.retrieveUSSDString(ctlv);
++                    CatLog.d(this, "The ussd string is " + ussdString);
++                }
++                else {
++                    CatLog.d(this, "The ussd string is null");
++                }
++                mCmdParams = new SendUSSDParams(cmdDet, textMsg, ussdString);
++            } else {
++                mCmdParams = new DisplayTextParams(cmdDet, textMsg);
++            }
++        } else {
++            mCmdParams = new DisplayTextParams(cmdDet, textMsg);
++        }
+ 
+         if (iconId != null) {
+             mloadIcon = true;
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/ValueParser.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/ValueParser.java
+index 91a6fd6fec0a7487296ef2c7c0f4b76c72dd3118..d753659ac82d43f0f838d9e08a36128048c938ae 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/ValueParser.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/cat/ValueParser.java
+@@ -354,4 +354,105 @@ abstract class ValueParser {
+             throw new ResultException(ResultCode.CMD_DATA_NOT_UNDERSTOOD);
+         }
+     }
++
++    /**
++     * Samsung STK: Read SMSC Address
++     *
++     * @param ctlv A SMSC Address COMPREHENSION-TLV object
++     * @return A Java String object decoded from the SMSC Address object
++     * @throws ResultException
++     */
++    static String retrieveSMSCaddress(ComprehensionTlv ctlv)
++        throws ResultException {
++        byte[] rawValue = ctlv.getRawValue();
++        int valueIndex = ctlv.getValueIndex();
++        int length = ctlv.getLength();
++        byte[] outputValue = new byte[length + 1];
++
++        for (int k = 0; k <= length; k++) {
++            try {
++                outputValue[k] = rawValue[k + (valueIndex - 1)];
++            } catch (IndexOutOfBoundsException indexoutofboundsexception) {
++                throw new ResultException(ResultCode.CMD_DATA_NOT_UNDERSTOOD);
++            }
++        }
++        if (length != 0) {
++            return IccUtils.bytesToHexString(outputValue);
++        } else {
++            throw new ResultException(ResultCode.CMD_DATA_NOT_UNDERSTOOD);
++        }
++    }
++
++    /**
++     * Samsung STK: Read SMS TPDU Address
++     *
++     * @param ctlv A SMS TPDU COMPREHENSION-TLV object
++     * @return A Java String object decoded from the SMS TPDU object
++     * @throws ResultException
++     */
++    static String retrieveSMSTPDU(ComprehensionTlv ctlv)
++            throws ResultException {
++        byte[] rawValue = ctlv.getRawValue();
++        int valueIndex = ctlv.getValueIndex();
++        int pduLength = ctlv.getLength();
++        byte[] outputValue;
++        int k;
++        String result;
++        if (rawValue[valueIndex + 2] % 2 == 0) {
++            k = rawValue[valueIndex + 2] / 2;
++        } else {
++            k = (1 + rawValue[valueIndex + 2]) / 2;
++        }
++
++        if (pduLength == k + 6) {
++            outputValue = new byte[pduLength + 1];
++        } else {
++            outputValue = new byte[pduLength];
++        }
++
++        for (int l = 0; l < pduLength; l++) {
++            try {
++                outputValue[l] = rawValue[valueIndex + l];
++            } catch (IndexOutOfBoundsException ex) {
++                throw new ResultException(ResultCode.CMD_DATA_NOT_UNDERSTOOD);
++            }
++        }
++        if (pduLength != 0) {
++            result = IccUtils.bytesToHexString(outputValue);
++        } else {
++            throw new ResultException(ResultCode.CMD_DATA_NOT_UNDERSTOOD);
++        }
++
++        return result;
++    }
++
++    /**
++     * Samsung STK: Read USSD String
++     *
++     * @param ctlv A USSD String COMPREHENSION-TLV object
++     * @return A String object decoded from the USSD String object
++     * @throws ResultException
++     */
++    static String retrieveUSSDString(ComprehensionTlv ctlv) throws ResultException {
++        byte[] rawValue = ctlv.getRawValue();
++        int valueIndex = ctlv.getValueIndex();
++        int length = ctlv.getLength();
++
++        // If length is 0 (shouldn't be), return null
++        if (length == 0) {
++            return null;
++        }
++
++        // Should be 0x0f
++        if (rawValue[valueIndex] != 0x0f) {
++            throw new ResultException(ResultCode.CMD_DATA_NOT_UNDERSTOOD);
++        }
++
++        try {
++            return GsmAlphabet.gsm7BitPackedToString(rawValue,
++                    valueIndex + 1, ((length - 1) * 8) / 7);
++        } catch (IndexOutOfBoundsException e) {
++            throw new ResultException(ResultCode.CMD_DATA_NOT_UNDERSTOOD);
++        }
++    }
+ }
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/dataconnection/DataCallResponse.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/dataconnection/DataCallResponse.java
+index 6934e9de4b7f9affd7171691052dbf42caf00327..a2682213beda44fa0c9cc3ea6b4d98f4d729b4af 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/dataconnection/DataCallResponse.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/dataconnection/DataCallResponse.java
+@@ -143,7 +143,7 @@ public class DataCallResponse {
+                         String [] ap = addr.split("/");
+                         if (ap.length == 2) {
+                             addr = ap[0];
+-                            addrPrefixLen = Integer.parseInt(ap[1]);
++                            addrPrefixLen = Integer.parseInt(ap[1].replaceAll("[\\D]",""));
+                         } else {
+                             addrPrefixLen = 0;
+                         }
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/test/SimulatedCommandsVerifier.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/test/SimulatedCommandsVerifier.java
+index fa7d3e88e8f6353aa23d6cbb07b3d3dd6b0021a7..033dba1962d92ac94d1f789e9112358b60208a07 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/test/SimulatedCommandsVerifier.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/test/SimulatedCommandsVerifier.java
+@@ -1289,8 +1289,7 @@ public class SimulatedCommandsVerifier implements CommandsInterface {
+     }
+ 
+     @Override
+-    public void setUiccSubscription(int slotId, int appIndex, int subId, int subStatus,
+-                                    Message result) {
++    public void setUiccSubscription(int appIndex, boolean activate, Message result) {
+ 
+     }
+ 
+@@ -1371,4 +1370,14 @@ public class SimulatedCommandsVerifier implements CommandsInterface {
+     @Override
+     public void unregisterForPcoData(Handler h) {
+     }
++
++    @Override
++    public void unSetOnCatSendSmsResult(Handler h) { // Samsung STK
++
++    }
++
++    @Override
++    public void setOnCatSendSmsResult(Handler h, int what, Object obj) { // Samsung STK
++
++    }
+ }
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/IccFileHandler.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/IccFileHandler.java
+index 4750814ffc20ff1eec896ecc2dd482c1acd7ae11..ba4a773cf24c5b3cdea506c155686353c2d16c73 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/IccFileHandler.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/IccFileHandler.java
+@@ -291,7 +291,7 @@ public abstract class IccFileHandler extends Handler implements IccConstants {
+                         fileid, 0, onLoaded);
+ 
+         mCi.iccIOForApp(COMMAND_GET_RESPONSE, fileid, getEFPath(fileid),
+-                        0, 0, GET_RESPONSE_EF_SIZE_BYTES, null, null, mAid, response);
++                        0, 0, 0, null, null, mAid, response);
+     }
+ 
+     /**
+@@ -449,16 +449,29 @@ public abstract class IccFileHandler extends Handler implements IccConstants {
+ 
+                 data = result.payload;
+ 
+-                if (TYPE_EF != data[RESPONSE_DATA_FILE_TYPE] ||
+-                    EF_TYPE_LINEAR_FIXED != data[RESPONSE_DATA_STRUCTURE]) {
+-                    throw new IccFileTypeMismatch();
+-                }
++                if (UiccTlvData.isUiccTlvData(data)) {
++                    UiccTlvData tlvData = UiccTlvData.parse(data);
++
++                    if (tlvData.isIncomplete()) {
++                        throw new IccFileTypeMismatch();
++                    }
++
++                    recordSize = new int[3];
++                    recordSize[0] = tlvData.mRecordSize;
++                    recordSize[1] = tlvData.mFileSize;
++                    recordSize[2] = tlvData.mNumRecords;
++                } else {
++                    if (TYPE_EF != data[RESPONSE_DATA_FILE_TYPE] ||
++                        EF_TYPE_LINEAR_FIXED != data[RESPONSE_DATA_STRUCTURE]) {
++                        throw new IccFileTypeMismatch();
++                    }
+ 
+-                recordSize = new int[3];
+-                recordSize[0] = data[RESPONSE_DATA_RECORD_LENGTH] & 0xFF;
+-                recordSize[1] = ((data[RESPONSE_DATA_FILE_SIZE_1] & 0xff) << 8)
+-                       + (data[RESPONSE_DATA_FILE_SIZE_2] & 0xff);
+-                recordSize[2] = recordSize[1] / recordSize[0];
++                    recordSize = new int[3];
++                    recordSize[0] = data[RESPONSE_DATA_RECORD_LENGTH] & 0xFF;
++                    recordSize[1] = ((data[RESPONSE_DATA_FILE_SIZE_1] & 0xff) << 8)
++                           + (data[RESPONSE_DATA_FILE_SIZE_2] & 0xff);
++                    recordSize[2] = recordSize[1] / recordSize[0];
++                }
+ 
+                 sendResult(response, recordSize, null);
+                 break;
+@@ -477,20 +490,32 @@ public abstract class IccFileHandler extends Handler implements IccConstants {
+                 data = result.payload;
+                 path = lc.mPath;
+ 
+-                if (TYPE_EF != data[RESPONSE_DATA_FILE_TYPE]) {
+-                    throw new IccFileTypeMismatch();
+-                }
++                if (UiccTlvData.isUiccTlvData(data)) {
++                    UiccTlvData tlvData = UiccTlvData.parse(data);
+ 
+-                if (EF_TYPE_LINEAR_FIXED != data[RESPONSE_DATA_STRUCTURE]) {
+-                    throw new IccFileTypeMismatch();
+-                }
++                    if (tlvData.isIncomplete()) {
++                        throw new IccFileTypeMismatch();
++                    }
+ 
+-                lc.mRecordSize = data[RESPONSE_DATA_RECORD_LENGTH] & 0xFF;
++                    lc.mRecordSize = tlvData.mRecordSize;
++                    lc.mCountRecords = tlvData.mNumRecords;
++                    size = tlvData.mFileSize;
++                } else {
++                    if (TYPE_EF != data[RESPONSE_DATA_FILE_TYPE]) {
++                        throw new IccFileTypeMismatch();
++                    }
++
++                    if (EF_TYPE_LINEAR_FIXED != data[RESPONSE_DATA_STRUCTURE]) {
++                        throw new IccFileTypeMismatch();
++                    }
++
++                    lc.mRecordSize = data[RESPONSE_DATA_RECORD_LENGTH] & 0xFF;
+ 
+-                size = ((data[RESPONSE_DATA_FILE_SIZE_1] & 0xff) << 8)
+-                       + (data[RESPONSE_DATA_FILE_SIZE_2] & 0xff);
++                    size = ((data[RESPONSE_DATA_FILE_SIZE_1] & 0xff) << 8)
++                           + (data[RESPONSE_DATA_FILE_SIZE_2] & 0xff);
+ 
+-                lc.mCountRecords = size / lc.mRecordSize;
++                    lc.mCountRecords = size / lc.mRecordSize;
++                }
+ 
+                  if (lc.mLoadAll) {
+                      lc.results = new ArrayList<byte[]>(lc.mCountRecords);
+@@ -527,12 +552,26 @@ public abstract class IccFileHandler extends Handler implements IccConstants {
+                     throw new IccFileTypeMismatch();
+                 }
+ 
+-                if (EF_TYPE_TRANSPARENT != data[RESPONSE_DATA_STRUCTURE]) {
+-                    throw new IccFileTypeMismatch();
+-                }
++                if (UiccTlvData.isUiccTlvData(data)) {
++                    UiccTlvData tlvData = UiccTlvData.parse(data);
+ 
+-                size = ((data[RESPONSE_DATA_FILE_SIZE_1] & 0xff) << 8)
+-                       + (data[RESPONSE_DATA_FILE_SIZE_2] & 0xff);
++                    if (tlvData.mFileSize < 0) {
++                        throw new IccFileTypeMismatch();
++                    }
++
++                    size = tlvData.mFileSize;
++                } else {
++                    if (TYPE_EF != data[RESPONSE_DATA_FILE_TYPE]) {
++                        throw new IccFileTypeMismatch();
++                    }
++
++                    if (EF_TYPE_TRANSPARENT != data[RESPONSE_DATA_STRUCTURE]) {
++                        throw new IccFileTypeMismatch();
++                    }
++
++                    size = ((data[RESPONSE_DATA_FILE_SIZE_1] & 0xff) << 8)
++                           + (data[RESPONSE_DATA_FILE_SIZE_2] & 0xff);
++                }
+ 
+                 mCi.iccIOForApp(COMMAND_READ_BINARY, fileid, getEFPath(fileid),
+                                 0, 0, size, null, null, mAid,
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccCard.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccCard.java
+index 9181507bcab3827d6cc7747e76b79796d5c97565..1c18881f2333d053bd337556ef926346620d3e04 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccCard.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccCard.java
+@@ -46,6 +46,7 @@ import android.view.WindowManager;
+ 
+ import com.android.internal.telephony.CommandsInterface;
+ import com.android.internal.telephony.CommandsInterface.RadioState;
++import com.android.internal.telephony.RIL;
+ import com.android.internal.telephony.uicc.IccCardApplicationStatus.AppType;
+ import com.android.internal.telephony.uicc.IccCardStatus.CardState;
+ import com.android.internal.telephony.uicc.IccCardStatus.PinState;
+@@ -85,6 +86,7 @@ public class UiccCard {
+     private CatService mCatService;
+     private RadioState mLastRadioState =  RadioState.RADIO_UNAVAILABLE;
+     private UiccCarrierPrivilegeRules mCarrierPrivilegeRules;
++    private boolean mDefaultAppsActivated;
+ 
+     private RegistrantList mAbsentRegistrants = new RegistrantList();
+     private RegistrantList mCarrierPrivilegeRegistrants = new RegistrantList();
+@@ -191,10 +193,30 @@ public class UiccCard {
+                     mHandler.sendMessage(mHandler.obtainMessage(EVENT_CARD_ADDED, null));
+                 }
+             }
++            if (needsSimActivation()) {
++                if (mCardState == CardState.CARDSTATE_PRESENT) {
++                    if (!mDefaultAppsActivated) {
++                        activateDefaultApps();
++                        mDefaultAppsActivated = true;
++                    }
++                } else {
++                    // SIM removed, reset activation flag to make sure
++                    // to re-run the activation at the next insertion
++                    mDefaultAppsActivated = false;
++                }
++            }
++
+             mLastRadioState = radioState;
+         }
+     }
+ 
++    private boolean needsSimActivation() {
++        if (mCi instanceof RIL) {
++            return ((RIL) mCi).needsOldRilFeature("simactivation");
++        }
++        return false;
++    }
++
+     protected void createAndUpdateCatService() {
+         if (mUiccApplications.length > 0 && mUiccApplications[0] != null) {
+             // Initialize or Reinitialize CatService
+@@ -256,6 +278,34 @@ public class UiccCard {
+         return index;
+     }
+ 
++    private void activateDefaultApps() {
++        int gsmIndex = mGsmUmtsSubscriptionAppIndex;
++        int cdmaIndex = mCdmaSubscriptionAppIndex;
++
++        if (gsmIndex < 0 || cdmaIndex < 0) {
++            for (int i = 0; i < mUiccApplications.length; i++) {
++                if (mUiccApplications[i] == null) {
++                    continue;
++                }
++
++                AppType appType = mUiccApplications[i].getType();
++                if (gsmIndex < 0
++                        && (appType == AppType.APPTYPE_USIM || appType == AppType.APPTYPE_SIM)) {
++                    gsmIndex = i;
++                } else if (cdmaIndex < 0 &&
++                        (appType == AppType.APPTYPE_CSIM || appType == AppType.APPTYPE_RUIM)) {
++                    cdmaIndex = i;
++                }
++            }
++        }
++        if (gsmIndex >= 0) {
++            mCi.setUiccSubscription(gsmIndex, true, null);
++        }
++        if (cdmaIndex >= 0) {
++            mCi.setUiccSubscription(cdmaIndex, true, null);
++        }
++    }
++
+     /**
+      * Notifies handler of any transition into State.ABSENT
+      */
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccController.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccController.java
+index 18957d1718789996d003a8697c85b7e1b2468dd0..5d85c7be4cfac49395dc999f37b2d17a2e549468 100644
+--- a/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccController.java
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccController.java
+@@ -119,6 +119,8 @@ public class UiccController extends Handler {
+         if (DBG) log("Creating UiccController");
+         mContext = c;
+         mCis = ci;
++        boolean radioApmSimNotPwdn = SystemProperties.getBoolean(
++                "persist.radio.apm_sim_not_pwdn", false);
+         for (int i = 0; i < mCis.length; i++) {
+             Integer index = new Integer(i);
+             mCis[i].registerForIccStatusChanged(this, EVENT_ICC_STATUS_CHANGED, index);
+@@ -127,8 +129,11 @@ public class UiccController extends Handler {
+             // available.
+             // Else wait for radio to be on. This is needed for the scenario when SIM is locked --
+             // to avoid overlap of CryptKeeper and SIM unlock screen.
+-            if (DECRYPT_STATE.equals(SystemProperties.get("vold.decrypt")) ||
+-                    StorageManager.isFileEncryptedNativeOrEmulated()) {
++            if (((DECRYPT_STATE.equals(SystemProperties.get("vold.decrypt")) ||
++                    StorageManager.isFileEncryptedNativeOrEmulated()) &&
++                    mCis[i].getRilVersion() >= 9) || radioApmSimNotPwdn) {
++                // Reading ICC status in airplane mode is only supported in QCOM
++                // RILs when this property is set to true
+                 mCis[i].registerForAvailable(this, EVENT_ICC_STATUS_CHANGED, index);
+             } else {
+                 mCis[i].registerForOn(this, EVENT_ICC_STATUS_CHANGED, index);
+diff --git a/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccTlvData.java b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccTlvData.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..17f594c0f9e819ed7bce3b3a7d187de3d39b9668
+--- /dev/null
++++ b/frameworks/opt/telephony/src/java/com/android/internal/telephony/uicc/UiccTlvData.java
+@@ -0,0 +1,157 @@
++package com.android.internal.telephony.uicc;
++
++import android.telephony.Rlog;
++
++/**
++ * UICC TLV Data Parser according to ETSI TS 102 221 spec.
++ */
++public class UiccTlvData {
++    private static final String LOG_TAG = "UiccTlvData";
++
++    private static final int TLV_FORMAT_ID = 0x62;
++
++    private static final int TAG_FILE_DESCRIPTOR = 0x82;
++    private static final int TAG_FILE_IDENTIFIER = 0x83;
++    private static final int TAG_PROPRIETARY_INFO = 0xA5;
++    private static final int TAG_LIFECYCLE_STATUS = 0x8A;
++    private static final int TAG_SECURITY_ATTR_1 = 0x8B;
++    private static final int TAG_SECURITY_ATTR_2 = 0x8C;
++    private static final int TAG_SECURITY_ATTR_3 = 0xAB;
++    private static final int TAG_FILE_SIZE = 0x80;
++    private static final int TAG_TOTAL_FILE_SIZE = 0x81;
++    private static final int TAG_SHORT_FILE_IDENTIFIER = 0x88;
++
++    private static final int TYPE_5 = 5;
++    private static final int TYPE_2 = 2;
++
++    int mRecordSize;
++    int mFileSize;
++    int mNumRecords;
++    boolean mIsDataEnough;
++
++    private int mFileType = -1;
++
++    private UiccTlvData() {
++        mNumRecords = -1;
++        mFileSize = -1;
++        mRecordSize = -1;
++    }
++
++    public boolean isIncomplete() {
++        return mNumRecords == -1 || mFileSize == -1 || mRecordSize == -1 || mFileType == -1;
++    }
++
++    public static boolean isUiccTlvData(byte[] data) {
++        if(data != null && data.length > 0 && TLV_FORMAT_ID == (data[0] & 0xFF)) {
++            return true;
++        }
++        return false;
++    }
++
++    public static UiccTlvData parse(byte[] data) throws IccFileTypeMismatch{
++
++        UiccTlvData parsedData = new UiccTlvData();
++
++        if (data == null || data.length == 0 || TLV_FORMAT_ID != (data[0] & 0xFF)) {
++            throw new IccFileTypeMismatch();
++        }
++
++        try {
++
++            int currentLocation = 2; //Ignore FCP size
++            int currentTag;
++
++            while (currentLocation < data.length) {
++                currentTag = data[currentLocation++] & 0xFF;
++
++                switch (currentTag) {
++                    case TAG_FILE_DESCRIPTOR:
++                        currentLocation = parsedData.parseFileDescriptor(data, currentLocation);
++                        break;
++
++                    case TAG_FILE_SIZE:
++                        currentLocation = parsedData.parseFileSize(data, currentLocation);
++                        break;
++
++                    case TAG_FILE_IDENTIFIER:
++                    case TAG_PROPRIETARY_INFO:
++                    case TAG_LIFECYCLE_STATUS:
++                    case TAG_SECURITY_ATTR_1:
++                    case TAG_SECURITY_ATTR_2:
++                    case TAG_SECURITY_ATTR_3:
++                    case TAG_TOTAL_FILE_SIZE:
++                    case TAG_SHORT_FILE_IDENTIFIER:
++                        currentLocation = parsedData.parseSomeTag(data, currentLocation);
++                        break;
++
++                    default:
++                        Rlog.d(LOG_TAG, "Unknown tag 0x" + String.format("%02X", currentTag));
++                        currentLocation = parsedData.parseSomeTag(data, currentLocation);
++                        break;
++                }
++            }
++
++        } catch (ArrayIndexOutOfBoundsException e) {
++
++            //We might be looking at incomplete data but we might have what we need.
++            //Ignore this  and let caller handle it by checking isIncomplete
++        }
++
++        return parsedData;
++    }
++
++    private int parseFileSize(byte[] data, int currentLocation) {
++        int length = data[currentLocation++] & 0xFF;
++
++        int fileSize = 0;
++        for (int i = 0; i < length; i++) {
++            fileSize += ((data[currentLocation + i] & 0xFF) << ( 8 * (length - i - 1)));
++        }
++
++        mFileSize = fileSize;
++
++        if (mFileType == TYPE_2) {
++            mRecordSize = fileSize;
++        }
++
++        return currentLocation + length;
++    }
++
++    private int parseSomeTag(byte[] data, int currentLocation) {
++        //Just skip unwanted tags;
++        int length = data[currentLocation++] & 0xFF;
++        return currentLocation + length;
++    }
++
++    private int parseFileDescriptor(byte[] data, int currentLocation) throws IccFileTypeMismatch {
++        int length = data[currentLocation++] & 0xFF;
++        if (length == 5) {
++
++            mRecordSize = ((data[currentLocation + 2] & 0xFF) << 8) +
++                    (data[currentLocation + 3] & 0xFF); // Length of 1 record
++            mNumRecords = data[currentLocation + 4] & 0xFF; // Number of records
++
++            mFileSize = mRecordSize * mNumRecords;
++
++            mFileType = TYPE_5;
++
++            return currentLocation + 5;
++        } else if (length == 2) {
++
++            int descriptorByte = data[currentLocation + 1] & 0xFF;
++
++            //Ignore descriptorByte for now
++
++            mNumRecords = 1;
++
++            mFileType = TYPE_2;
++
++            return currentLocation + 2;
++
++        } else {
++            throw new IccFileTypeMismatch();
++        }
++    }
++
++}
++

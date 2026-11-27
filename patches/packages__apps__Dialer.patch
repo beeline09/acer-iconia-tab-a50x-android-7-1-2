@@ -1,0 +1,90 @@
+diff --git a/packages/apps/Dialer/InCallUI/src/com/android/incallui/DialpadFragment.java b/packages/apps/Dialer/InCallUI/src/com/android/incallui/DialpadFragment.java
+index ad288bdc6c2449c3c443c9b604569f65da15da2d..38e3d8f416cb4c81b53804fbdfd8ac029b6f86f3 100644
+--- a/packages/apps/Dialer/InCallUI/src/com/android/incallui/DialpadFragment.java
++++ b/packages/apps/Dialer/InCallUI/src/com/android/incallui/DialpadFragment.java
+@@ -455,6 +455,10 @@ public class DialpadFragment extends BaseFragment<DialpadPresenter, DialpadPrese
+ 
+     public void updateColors() {
+         int textColor = InCallPresenter.getInstance().getThemeColors().mPrimaryColor;
++        // Disable dynamic digits color, for better theme compatibility
++        if (getContext().getResources().getBoolean(R.bool.config_dialpadDigitsStaticColor)) {
++            textColor = getContext().getResources().getColor(R.color.dialpad_digits_color);
++        }
+ 
+         if (mCurrentTextColor == textColor) {
+             return;
+diff --git a/packages/apps/Dialer/res/layout/voicemail_promo_card.xml b/packages/apps/Dialer/res/layout/voicemail_promo_card.xml
+index ba4ac59a759f265fda9bc234a1181602b9663045..9dc7850b88e8cdd308b4d8e3e30fbbd3c72f1c5e 100644
+--- a/packages/apps/Dialer/res/layout/voicemail_promo_card.xml
++++ b/packages/apps/Dialer/res/layout/voicemail_promo_card.xml
+@@ -46,7 +46,7 @@
+                     android:layout_height="wrap_content"
+                     android:layout_marginBottom="@dimen/promo_card_title_padding"
+                     android:layout_gravity="center_vertical"
+-                    android:textColor="@color/background_dialer_white"
++                    android:textColor="@color/promo_card_header_text_color"
+                     android:textSize="@dimen/call_log_primary_text_size"
+                     android:textStyle="bold"
+                     android:text="@string/visual_voicemail_title"
+@@ -56,7 +56,7 @@
+                     android:id="@+id/promo_card_details"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:textColor="@color/background_dialer_white"
++                    android:textColor="@color/promo_card_details_text_color"
+                     android:textSize="@dimen/call_log_detail_text_size"
+                     android:text="@string/visual_voicemail_text"
+                     android:lineSpacingExtra="@dimen/promo_card_line_spacing"
+diff --git a/packages/apps/Dialer/res/values/projekt_colors.xml b/packages/apps/Dialer/res/values/projekt_colors.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..43e24ba6a519d3ded8097820a020361c34c091ea
+--- /dev/null
++++ b/packages/apps/Dialer/res/values/projekt_colors.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2016-2017 Projekt Substratum
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++<resources>
++    <color name="promo_card_header_text_color">@color/background_dialer_white</color>
++    <color name="promo_card_details_text_color">@color/background_dialer_white</color>
++    <color name="dialpad_digits_color">@color/incall_background_color</color>
++</resources>
+diff --git a/packages/apps/Dialer/res/values/projekt_config.xml b/packages/apps/Dialer/res/values/projekt_config.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4325e103e094afc491ad39e1680631d5a0410cfd
+--- /dev/null
++++ b/packages/apps/Dialer/res/values/projekt_config.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (c) 2016-2017 Projekt Substratum
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++-->
++
++<resources>
++    <bool name="config_dialpadDigitsStaticColor">false</bool>
++</resources>

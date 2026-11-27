@@ -1,0 +1,2202 @@
+diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
+index 2ec976dd35d15e72d18524f645d7a7072a3a8512..55903061a02ddf4a2ac9a7a29022555638e472f9 100644
+--- a/packages/apps/Settings/AndroidManifest.xml
++++ b/packages/apps/Settings/AndroidManifest.xml
+@@ -86,6 +86,7 @@
+     <uses-permission android:name="android.permission.PEERS_MAC_ADDRESS"/>
+     <uses-permission android:name="android.permission.MANAGE_NOTIFICATIONS"/>
+     <uses-permission android:name="android.permission.DELETE_PACKAGES"/>
++    <uses-permission android:name="android.permission.HIDE_NON_SYSTEM_OVERLAY_WINDOWS" />
+ 
+     <application android:label="@string/settings_label"
+             android:icon="@mipmap/ic_launcher_settings"
+@@ -213,7 +214,7 @@
+ 
+         <activity android:name="AirplaneModeVoiceActivity"
+                 android:label="@string/wireless_networks_settings_title"
+-                android:theme="@*android:style/Theme.DeviceDefault.Light.Voice"
++                android:theme="@style/Theme.VoiceActivity"
+                 android:exported="true">
+             <intent-filter>
+                 <action android:name="android.settings.VOICE_CONTROL_AIRPLANE_MODE" />
+@@ -383,7 +384,7 @@
+                   android:exported="true"
+                   android:permission="android.permission.CONNECTIVITY_INTERNAL"
+                   android:taskAffinity=""
+-                  android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter>
+                 <action android:name="android.net.conn.PROMPT_UNVALIDATED" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -568,7 +569,7 @@
+ 
+         <activity android:name="DateTimeSettingsSetupWizard"
+                   android:label="@string/date_and_time"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
++                  android:theme="@style/Theme.DateTimeSettingsSetupWizard"
+                   android:screenOrientation="behind">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+@@ -737,7 +738,7 @@
+ 
+         <activity android:name=".inputmethod.UserDictionaryAddWordActivity"
+                   android:label="@string/user_dict_settings_title"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar"
++                  android:theme="@style/Theme.SettingsDialog"
+                   android:windowSoftInputMode="stateVisible"
+                   android:noHistory="true"
+                   android:excludeFromRecents="true">
+@@ -1016,7 +1017,7 @@
+ 
+         <activity android:name="SettingsLicenseActivity"
+                 android:label="@string/settings_license_activity_title"
+-                android:theme="@android:style/Theme.DeviceDefault.Light.Panel"
++                android:theme="@style/Theme.SettingsLicenseActivity"
+                 android:configChanges="orientation|screenSize">
+             <intent-filter android:priority="1">
+                 <action android:name="android.settings.LICENSE" />
+@@ -1135,7 +1136,7 @@
+         <activity android:name=".fuelgauge.RequestIgnoreBatteryOptimizations"
+                 android:label="@string/high_power_apps"
+                 android:taskAffinity=""
+-                android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter android:priority="1">
+                 <action android:name="android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -1253,7 +1254,7 @@
+         </activity>
+ 
+         <activity android:name=".notification.ZenModeVoiceActivity"
+-                android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar"
++                android:theme="@style/Theme.SettingsDialog"
+                 android:label="@string/zen_mode_settings_title">
+             <intent-filter>
+                 <action android:name="android.settings.VOICE_CONTROL_DO_NOT_DISTURB_MODE" />
+@@ -2022,7 +2023,7 @@
+         </activity-alias>
+ 
+         <activity android:name=".AppPicker" android:label="@string/select_application"
+-                android:theme="@android:style/Theme.DeviceDefault.Light.Dialog" />
++                android:theme="@style/Theme.AppPicker" />
+ 
+         <!-- Keep compatibility with old shortcuts. -->
+         <activity-alias android:name="UsbSettings"
+@@ -2039,7 +2040,7 @@
+                   android:label="@string/bluetooth_pairing_request"
+                   android:excludeFromRecents="true"
+                   android:windowSoftInputMode="stateVisible|adjustResize"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter android:priority="1">
+                 <action android:name="android.bluetooth.device.action.PAIRING_REQUEST" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -2072,7 +2073,7 @@
+                   android:label="@string/bluetooth_permission_request"
+                   android:excludeFromRecents="true"
+                   android:permission="android.permission.BLUETOOTH"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter android:priority="1">
+                 <action android:name="android.bluetooth.adapter.action.REQUEST_DISCOVERABLE" />
+                 <action android:name="android.bluetooth.adapter.action.REQUEST_ENABLE" />
+@@ -2093,14 +2094,14 @@
+                   android:excludeFromRecents="true"
+                   android:exported="true"
+                   android:permission="android.permission.MANAGE_USB"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar">
++                  android:theme="@style/Theme.SettingsDialog">
+         </activity>
+ 
+         <activity android:name=".RemoteBugreportActivity"
+                   android:excludeFromRecents="true"
+                   android:exported="true"
+                   android:permission="android.permission.DUMP"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar">
++                  android:theme="@style/Theme.SettingsDialog">
+             <intent-filter>
+                 <action android:name="android.settings.SHOW_REMOTE_BUGREPORT_DIALOG" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -2111,7 +2112,7 @@
+                   android:label="@string/bluetooth_pairing_request"
+                   android:excludeFromRecents="true"
+                   android:permission="android.permission.BLUETOOTH"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+         </activity>
+ 
+         <receiver android:name=".bluetooth.BluetoothPairingRequest">
+@@ -2134,7 +2135,7 @@
+                   android:label="@string/bluetooth_connection_permission_request"
+                   android:excludeFromRecents="true"
+                   android:permission="android.permission.BLUETOOTH_ADMIN"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter android:priority="1">
+                 <action android:name="android.bluetooth.device.action.CONNECTION_ACCESS_REQUEST" />
+                 <action android:name="android.bluetooth.device.action.CONNECTION_ACCESS_CANCEL" />
+@@ -2144,7 +2145,7 @@
+ 
+         <activity android:name="ActivityPicker"
+                 android:label="@string/activity_picker_label"
+-                android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert"
++                android:theme="@style/Theme.SettingsAlertDialog"
+                 android:finishOnCloseSystemDialogs="true">
+             <intent-filter android:priority="1">
+                 <action android:name="android.intent.action.PICK_ACTIVITY" />
+@@ -2207,7 +2208,7 @@
+ 
+         <!-- TODO: Is this needed? -->
+         <activity android:name="BandMode"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert"
++                  android:theme="@style/Theme.SettingsAlertDialog"
+                   android:process="com.android.phone">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+@@ -2235,7 +2236,7 @@
+         <!-- Standard picker for widgets -->
+         <activity android:name="AppWidgetPickActivity"
+                 android:label="@string/widget_picker_title"
+-                android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert"
++                android:theme="@style/Theme.SettingsAlertDialog"
+                 android:finishOnCloseSystemDialogs="true">
+             <intent-filter android:priority="1">
+                 <action android:name="android.appwidget.action.APPWIDGET_PICK" />
+@@ -2244,7 +2245,7 @@
+         </activity>
+ 
+         <activity android:name="AllowBindAppWidgetActivity"
+-                android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert"
++                android:theme="@style/Theme.SettingsAlertDialog"
+                 android:finishOnCloseSystemDialogs="true"
+                 android:excludeFromRecents="true">
+             <intent-filter android:priority="1">
+@@ -2314,7 +2315,7 @@
+ 
+         <activity android:name=".fuelgauge.BatterySaverModeVoiceActivity"
+                 android:label="@string/power_usage_summary_title"
+-                android:theme="@*android:style/Theme.DeviceDefault.Light.Voice"
++                android:theme="@style/Theme.VoiceActivity"
+                 android:exported="true">
+             <intent-filter>
+                 <action android:name="android.settings.VOICE_CONTROL_BATTERY_SAVER_MODE" />
+@@ -2533,7 +2534,7 @@
+         <activity android:name=".nfc.PaymentDefaultDialog"
+                   android:label="@string/nfc_payment_set_default_label"
+                   android:excludeFromRecents="true"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter android:priority="1">
+                 <action android:name="android.nfc.cardemulation.action.ACTION_CHANGE_DEFAULT" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -2551,7 +2552,7 @@
+         <activity android:name=".SmsDefaultDialog"
+                   android:label="@string/sms_application_title"
+                   android:excludeFromRecents="true"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter android:priority="1">
+                 <action android:name="android.provider.Telephony.ACTION_CHANGE_DEFAULT" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -2561,7 +2562,7 @@
+         <activity android:name=".ActiveNetworkScorerDialog"
+                   android:label="@string/wifi_assistant_title"
+                   android:excludeFromRecents="true"
+-                  android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter android:priority="1">
+                 <action android:name="android.net.scoring.CHANGE_ACTIVE" />
+                 <category android:name="android.intent.category.DEFAULT" />
+@@ -2814,7 +2815,7 @@
+         </activity>
+ 
+         <activity android:name=".sim.SimPreferenceDialog"
+-            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar"
++            android:theme="@style/Theme.SettingsDialog"
+             android:excludeFromRecents="true">
+         </activity>
+ 
+@@ -2832,7 +2833,7 @@
+         </activity>
+ 
+         <activity android:name=".sim.SimDialogActivity"
+-                android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar"
++                android:theme="@style/Theme.SettingsDialog"
+                 android:label="@string/sim_settings_title"
+                 android:excludeFromRecents="true">
+             <intent-filter>
+@@ -2958,7 +2959,7 @@
+         <activity android:name=".WebViewImplementation"
+                   android:exported="true"
+                   android:excludeFromRecents="true"
+-                  android:theme="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert">
++                  android:theme="@style/Theme.SettingsAlertDialog">
+             <intent-filter>
+                 <action android:name="android.settings.WEBVIEW_SETTINGS" />
+                 <category android:name="android.intent.category.DEFAULT" />
+diff --git a/packages/apps/Settings/res/drawable/dashboard_category_title_bg.xml b/packages/apps/Settings/res/drawable/dashboard_category_title_bg.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7427ee9b059afa6b7a680f5341aa2271cc3c8d24
+--- /dev/null
++++ b/packages/apps/Settings/res/drawable/dashboard_category_title_bg.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (c) 2016-2017 Projekt Substratum
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++-->
++
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++       android:shape="rectangle">
++   <solid android:color="@color/dashboard_category_title_background" />
++</shape>
+diff --git a/packages/apps/Settings/res/drawable/dashboard_tile_bg.xml b/packages/apps/Settings/res/drawable/dashboard_tile_bg.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8a190b677146c6793385ace06041861f4733631
+--- /dev/null
++++ b/packages/apps/Settings/res/drawable/dashboard_tile_bg.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (c) 2016-2017 Projekt Substratum
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++-->
++
++<shape xmlns:android="http://schemas.android.com/apk/res/android"
++       android:shape="rectangle">
++   <solid android:color="@color/selectable_card_background" />
++</shape>
+diff --git a/packages/apps/Settings/res/drawable/selectable_card.xml b/packages/apps/Settings/res/drawable/selectable_card.xml
+index df9ddb1367054b1e58f73bd0ee134c292148a0d5..74018b214b18fd7e9fdedc04b0275366e6a10686 100644
+--- a/packages/apps/Settings/res/drawable/selectable_card.xml
++++ b/packages/apps/Settings/res/drawable/selectable_card.xml
+@@ -18,5 +18,5 @@
+ <ripple
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:color="?android:attr/colorControlHighlight">
+-    <item android:drawable="@color/card_background"/>
+-</ripple>
+\ No newline at end of file
++    <item android:drawable="@drawable/dashboard_tile_bg"/>
++</ripple>
+diff --git a/packages/apps/Settings/res/layout-sw600dp/nfc_payment_how_it_works.xml b/packages/apps/Settings/res/layout-sw600dp/nfc_payment_how_it_works.xml
+index 3bee160406951c7bb2201f0a5fac5123d9a211e0..5d71e1a25e24c94fabca74ce50a99be1b8e1eee2 100644
+--- a/packages/apps/Settings/res/layout-sw600dp/nfc_payment_how_it_works.xml
++++ b/packages/apps/Settings/res/layout-sw600dp/nfc_payment_how_it_works.xml
+@@ -3,7 +3,7 @@
+     android:id="@+id/trusted_devices_prompt_layout"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+-    android:background="#FF80CBC4" >
++    android:background="@color/nfc_how_it_works_main_background" >
+ 
+     <RelativeLayout
+         android:layout_width="match_parent"
+@@ -12,7 +12,7 @@
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="336dp"
+-            android:background="#FFB2DFDB" >
++            android:background="@color/nfc_how_it_works_background" >
+         </LinearLayout>
+ 
+         <LinearLayout
+@@ -37,7 +37,7 @@
+               android:layout_width="420dp"
+               android:layout_height="wrap_content"
+               android:text="@string/nfc_how_it_works_title"
+-              android:textColor="#FF263238"
++              android:textColor="@color/nfc_how_it_works_title_text_color"
+               android:textSize="24sp" />
+ 
+           <TextView
+@@ -47,14 +47,14 @@
+               android:paddingTop="10dp"
+               android:paddingBottom="18dp"
+               android:text="@string/nfc_how_it_works_content"
+-              android:textColor="#FF263238"
++              android:textColor="@color/nfc_how_it_works_content_text_color"
+               android:textSize="20sp" />
+         </LinearLayout>
+         <RelativeLayout
+             android:layout_width="match_parent"
+             android:layout_height="48dp"
+             android:layout_alignParentBottom="true"
+-            android:background="#FFB2DFDB" >
++            android:background="@color/nfc_how_it_works_footer_background" >
+           <Button
+               android:id="@+id/nfc_how_it_works_button"
+               android:background="?android:attr/selectableItemBackground"
+@@ -64,7 +64,7 @@
+               android:layout_marginRight="20dp"
+               android:text="@string/nfc_how_it_works_got_it"
+               android:textSize="14sp"
+-              android:textColor="#263238"
++              android:textColor="@color/nfc_how_it_works_got_it_text_color"
+               style="?android:attr/borderlessButtonStyle" />
+         </RelativeLayout>
+     </RelativeLayout>
+diff --git a/packages/apps/Settings/res/layout/app_header.xml b/packages/apps/Settings/res/layout/app_header.xml
+index 2d8a099be75134f82c430494bf3c13326f7ee0b5..bbce9438c07dcda53f1f170ef989640a19ef88a3 100644
+--- a/packages/apps/Settings/res/layout/app_header.xml
++++ b/packages/apps/Settings/res/layout/app_header.xml
+@@ -36,7 +36,7 @@
+         android:layout_alignWithParentIfMissing="true"
+         android:layout_centerVertical="true"
+         android:textAppearance="@style/TextAppearance.Switch"
+-        android:textColor="@android:color/white"
++        android:textColor="@color/text_color_white"
+         android:textAlignment="viewStart" />
+ 
+     <ImageView
+diff --git a/packages/apps/Settings/res/layout/bluetooth_pin_confirm.xml b/packages/apps/Settings/res/layout/bluetooth_pin_confirm.xml
+index ebdf65de78ff554d80800edd6f0527d44c1dd06a..6609a1b70ffa25d20720cdd20d513f7cbbe52c86 100644
+--- a/packages/apps/Settings/res/layout/bluetooth_pin_confirm.xml
++++ b/packages/apps/Settings/res/layout/bluetooth_pin_confirm.xml
+@@ -40,7 +40,7 @@
+             android:text="@string/bluetooth_pairing_key_msg"
+             android:visibility="gone"
+             android:textAppearance="@android:style/TextAppearance.Material.Body1"
+-            android:textColor="@*android:color/secondary_text_material_light"  />
++            android:textColor="@color/bluetooth_pairing_caption"  />
+ 
+         <TextView
+             android:id="@+id/pairing_subhead"
+@@ -63,7 +63,7 @@
+             android:gravity="center_vertical"
+             android:text="@string/bluetooth_enter_passkey_msg"
+             android:textAppearance="@android:style/TextAppearance.Material.Subhead"
+-            android:textColor="@*android:color/secondary_text_material_light"
++            android:textColor="@color/bluetooth_pairing_code_message"
+             android:visibility="gone" />
+ 
+         <CheckBox
+@@ -73,7 +73,7 @@
+             android:layout_marginStart="@dimen/bluetooth_dialog_padding"
+             android:layout_marginEnd="@dimen/bluetooth_dialog_padding"
+             android:textAppearance="@android:style/TextAppearance.Material.Body1"
+-            android:textColor="@*android:color/secondary_text_material_light"  />
++            android:textColor="@color/bluetooth_phonebook_sharing_message_confirm_pin"  />
+ 
+     </LinearLayout>
+ 
+diff --git a/packages/apps/Settings/res/layout/condition_card.xml b/packages/apps/Settings/res/layout/condition_card.xml
+index 7c9e46da0037e85b7f7820d7cb8bf669dc406085..a5eb6c85cff666fc24f2e24e3f2d7303d4cbdb44 100644
+--- a/packages/apps/Settings/res/layout/condition_card.xml
++++ b/packages/apps/Settings/res/layout/condition_card.xml
+@@ -25,7 +25,7 @@
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:orientation="vertical"
+-        android:background="?android:attr/colorAccent"
++        android:background="@color/condition_card_background_color"
+         android:elevation="2dp"
+         android:clickable="true"
+         android:focusable="true">
+@@ -44,7 +44,7 @@
+                 android:layout_height="wrap_content"
+                 android:layout_marginStart="16dp"
+                 android:layout_marginEnd="32dp"
+-                android:tint="?android:attr/textColorPrimaryInverse" />
++                android:tint="@color/condition_card_icon_color" />
+ 
+             <TextView
+                 android:id="@android:id/title"
+@@ -52,14 +52,14 @@
+                 android:layout_height="wrap_content"
+                 android:layout_weight="1"
+                 android:textAppearance="?android:attr/textAppearanceMedium"
+-                android:textColor="?android:attr/textColorPrimaryInverse" />
++                android:textColor="@color/condition_card_title_text_color" />
+ 
+             <ImageView
+                 android:id="@+id/expand_indicator"
+                 android:layout_width="wrap_content"
+                 android:layout_height="match_parent"
+                 android:padding="16dp"
+-                android:tint="?android:attr/textColorPrimaryInverse"/>
++                android:tint="@color/condition_card_expander_color" />
+ 
+         </LinearLayout>
+ 
+@@ -81,14 +81,14 @@
+                 android:paddingBottom="16dp"
+                 android:textAppearance="?android:attr/textAppearanceListItemSecondary"
+                 android:alpha=".7"
+-                android:textColor="?android:attr/textColorPrimaryInverse" />
++                android:textColor="@color/condition_card_summary_text_color" />
+ 
+             <!-- TODO: Better background -->
+             <View
+                 android:id="@+id/divider"
+                 android:layout_width="match_parent"
+                 android:layout_height=".25dp"
+-                android:background="@android:color/white" />
++                android:background="@color/condition_card_divider_color" />
+ 
+             <com.android.internal.widget.ButtonBarLayout
+                 android:id="@+id/buttonBar"
+@@ -107,7 +107,7 @@
+                     android:paddingStart="0dp"
+                     android:alpha=".8"
+                     android:textAlignment="viewStart"
+-                    android:textColor="?android:attr/textColorPrimaryInverse"
++                    android:textColor="@color/condition_card_first_button_text_color"
+                     style="?android:attr/buttonBarButtonStyle" />
+ 
+                 <Button
+@@ -117,7 +117,7 @@
+                     android:layout_weight="1"
+                     android:alpha=".8"
+                     android:textAlignment="viewStart"
+-                    android:textColor="?android:attr/textColorPrimaryInverse"
++                    android:textColor="@color/condition_card_second_button_text_color"
+                     style="?android:attr/buttonBarButtonStyle" />
+ 
+             </com.android.internal.widget.ButtonBarLayout>
+diff --git a/packages/apps/Settings/res/layout/crypt_keeper_emergency_button.xml b/packages/apps/Settings/res/layout/crypt_keeper_emergency_button.xml
+index 0b6f810b6211d24fbc06fa34dbaa5283013eb3ef..cf353152bfa5079ee5ad1150c6f203794e8d8963 100644
+--- a/packages/apps/Settings/res/layout/crypt_keeper_emergency_button.xml
++++ b/packages/apps/Settings/res/layout/crypt_keeper_emergency_button.xml
+@@ -33,7 +33,7 @@
+         android:layout_gravity="center_horizontal"
+         android:textSize="14sp"
+         android:fontFamily="sans-serif"
+-        android:textColor="#FFFFFF"
++        android:textColor="@color/emergency_call_button_text_color"
+         style="?android:attr/borderlessButtonStyle" />
+ 
+ </LinearLayout>
+diff --git a/packages/apps/Settings/res/layout/crypt_keeper_status.xml b/packages/apps/Settings/res/layout/crypt_keeper_status.xml
+index bddff1ad5749dbf00653921cc5de1259ff6b00ea..fd9f82e4fd1a991313dd356e1282126b36845340 100644
+--- a/packages/apps/Settings/res/layout/crypt_keeper_status.xml
++++ b/packages/apps/Settings/res/layout/crypt_keeper_status.xml
+@@ -35,7 +35,7 @@
+         android:layout_marginEnd="8dip"
+         android:textSize="16sp"
+         android:fontFamily="sans-serif"
+-        android:textColor="@android:color/white"
++        android:textColor="@color/text_color_white"
+         android:text="@string/enter_password"
+         android:layout_gravity="center_horizontal"
+         android:gravity="center_horizontal" />
+@@ -52,7 +52,7 @@
+         android:marqueeRepeatLimit ="marquee_forever"
+         android:textSize="16sp"
+         android:fontFamily="sans-serif"
+-        android:textColor="#B3FFFFFF"
++        android:textColor="@color/owner_info_text_color"
+         android:gravity="center_horizontal" />
+ 
+ </LinearLayout>
+diff --git a/packages/apps/Settings/res/layout/dashboard_category.xml b/packages/apps/Settings/res/layout/dashboard_category.xml
+index 2e5dd5ce06408d4384de91012432185f40b4e945..86dac35d4738a69f66ab5bcf2154c9f4060d378c 100644
+--- a/packages/apps/Settings/res/layout/dashboard_category.xml
++++ b/packages/apps/Settings/res/layout/dashboard_category.xml
+@@ -19,8 +19,8 @@
+     android:layout_width="match_parent"
+     android:layout_height="@dimen/dashboard_category_height"
+     android:orientation="vertical"
+-    android:paddingBottom="8dip"
+-    android:background="@color/card_background">
++    android:paddingBottom="@dimen/dashboard_category_padding_bottom"
++    android:background="@drawable/dashboard_category_title_bg">
+ 
+     <TextView android:id="@android:id/title"
+         android:layout_width="match_parent"
+diff --git a/packages/apps/Settings/res/layout/data_usage_chart.xml b/packages/apps/Settings/res/layout/data_usage_chart.xml
+index 3a2ee0986313ed20d1529d821412d2fd3fb92c8c..f92ebac627d432ef25e34d455c4f8ec3a6c600d7 100644
+--- a/packages/apps/Settings/res/layout/data_usage_chart.xml
++++ b/packages/apps/Settings/res/layout/data_usage_chart.xml
+@@ -44,7 +44,7 @@
+         android:layout_gravity="start|bottom"
+         settings:strokeColor="#00000000"
+         settings:fillColor="?android:attr/colorAccent"
+-        settings:fillColorSecondary="#ff80cbc4"
++        settings:fillColorSecondary="@color/data_usage_chart_series_fill_Color_Secondary"
+         settings:safeRegion="3dp" />
+ 
+     <com.android.settings.widget.ChartNetworkSeriesView
+@@ -80,7 +80,7 @@
+         settings:neighborMargin="5dip"
+         settings:labelSize="60dip"
+         settings:labelTemplate="@string/data_usage_sweep_limit"
+-        settings:labelColor="#fff4511e"
++        settings:labelColor="@color/data_usage_sweep_limit_label_Color"
+         settings:safeRegion="4dp" />
+ 
+ </com.android.settings.widget.ChartDataUsageView>
+diff --git a/packages/apps/Settings/res/layout/filter_spinner_item.xml b/packages/apps/Settings/res/layout/filter_spinner_item.xml
+index e83dd8071ed969e2fe5e4e60949a6c7a444132fe..6b7bdb85f758aaf5cfa353f3dfaee2c3d5f5f592 100644
+--- a/packages/apps/Settings/res/layout/filter_spinner_item.xml
++++ b/packages/apps/Settings/res/layout/filter_spinner_item.xml
+@@ -23,5 +23,5 @@
+     android:layout_height="wrap_content"
+     android:ellipsize="marquee"
+     android:textAppearance="@style/TextAppearance.Switch"
+-    android:textColor="@android:color/white"
++    android:textColor="@color/text_color_white"
+     android:textAlignment="inherit"/>
+diff --git a/packages/apps/Settings/res/layout/gesture_preference.xml b/packages/apps/Settings/res/layout/gesture_preference.xml
+index ccbc42ad2569d588572c91fecfec4d76c5b7f66a..9fcd14f3fc9f8e9a87586fad45a164790ad9c394 100644
+--- a/packages/apps/Settings/res/layout/gesture_preference.xml
++++ b/packages/apps/Settings/res/layout/gesture_preference.xml
+@@ -31,7 +31,7 @@
+         android:paddingBottom="16dp"
+         android:paddingStart="?android:attr/listPreferredItemPaddingStart"
+         android:paddingEnd="?android:attr/listPreferredItemPaddingEnd"
+-        android:background="@android:color/white">
++        android:background="@color/gestures_switchbar_color">
+ 
+         <TextView
+             android:id="@android:id/title"
+diff --git a/packages/apps/Settings/res/layout/master_clear_disallowed_screen.xml b/packages/apps/Settings/res/layout/master_clear_disallowed_screen.xml
+index 80326caeafa749afba3dda265ed8caa389417323..ce14f462167dfcdeedf31ba19063bfc505a58ca7 100644
+--- a/packages/apps/Settings/res/layout/master_clear_disallowed_screen.xml
++++ b/packages/apps/Settings/res/layout/master_clear_disallowed_screen.xml
+@@ -26,8 +26,8 @@
+                 android:layout_height="match_parent"
+                 android:drawSelectorOnTop="false"
+                 android:scrollbarStyle="insideOverlay"
+-                android:background="@android:color/white"
+-                android:cacheColorHint="@android:color/white"
++                android:background="@color/background_color_white"
++                android:cacheColorHint="@color/background_color_white"
+                 android:fadingEdgeLength="16dip" />
+ 
+         <TextView android:id="@android:id/empty"
+diff --git a/packages/apps/Settings/res/layout/multi_sim_dialog.xml b/packages/apps/Settings/res/layout/multi_sim_dialog.xml
+index d0e7df8758d47fc373ef766eeacc36c9c920756b..02643accd2c7cda3b8e71e5fc025ca66030e0dcd 100644
+--- a/packages/apps/Settings/res/layout/multi_sim_dialog.xml
++++ b/packages/apps/Settings/res/layout/multi_sim_dialog.xml
+@@ -44,7 +44,7 @@
+                     android:hint="@string/sim_name_hint"
+                     android:inputType="textNoSuggestions"
+                     android:maxLength="@integer/sim_name_length"
+-                    android:textColor="@android:color/black"
++                    android:textColor="@color/text_color_black"
+                     style="?android:attr/textAppearanceMedium" />
+ 
+         </LinearLayout>
+@@ -82,7 +82,7 @@
+                     android:text="@string/sim_editor_carrier" />
+ 
+             <TextView android:id="@+id/carrier"
+-                    android:textColor="@android:color/black"
++                    android:textColor="@color/text_color_black"
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+                     android:paddingStart="@dimen/sim_content_padding"
+@@ -110,7 +110,7 @@
+                     android:paddingBottom="@dimen/sim_dialog_margin_bottom"
+                     android:paddingStart="@dimen/sim_content_padding"
+                     android:singleLine="true"
+-                    android:textColor="@android:color/black"
++                    android:textColor="@color/text_color_black"
+                     style="?android:attr/textAppearanceMedium" />
+ 
+         </LinearLayout>
+diff --git a/packages/apps/Settings/res/layout/network_reset_disallowed_screen.xml b/packages/apps/Settings/res/layout/network_reset_disallowed_screen.xml
+index 04f6fc2b4ba6b69bba1819b2d2ad7867ecfd99ab..e72708bf2746a4f922482f62ac9347490de94983 100644
+--- a/packages/apps/Settings/res/layout/network_reset_disallowed_screen.xml
++++ b/packages/apps/Settings/res/layout/network_reset_disallowed_screen.xml
+@@ -26,8 +26,8 @@
+                 android:layout_height="match_parent"
+                 android:drawSelectorOnTop="false"
+                 android:scrollbarStyle="insideOverlay"
+-                android:background="@android:color/white"
+-                android:cacheColorHint="@android:color/white"
++                android:background="@color/background_color_white"
++                android:cacheColorHint="@color/background_color_white"
+                 android:fadingEdgeLength="16dip" />
+ 
+         <TextView android:id="@android:id/empty"
+diff --git a/packages/apps/Settings/res/layout/nfc_payment_how_it_works.xml b/packages/apps/Settings/res/layout/nfc_payment_how_it_works.xml
+index 565a16b7d7a7ed7b6a61af5e783e99071e9a4228..a870e5b265f25a080d0945f59354496c32dbfd6c 100644
+--- a/packages/apps/Settings/res/layout/nfc_payment_how_it_works.xml
++++ b/packages/apps/Settings/res/layout/nfc_payment_how_it_works.xml
+@@ -3,7 +3,7 @@
+     android:id="@+id/trusted_devices_prompt_layout"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+-    android:background="#FF80CBC4" >
++    android:background="@color/nfc_how_it_works_main_background" >
+ 
+     <RelativeLayout
+         android:layout_width="match_parent"
+@@ -12,7 +12,7 @@
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="200dp"
+-            android:background="#FFB2DFDB" >
++            android:background="@color/nfc_how_it_works_background" >
+         </LinearLayout>
+ 
+         <LinearLayout
+@@ -38,7 +38,7 @@
+               android:text="@string/nfc_how_it_works_title"
+               android:paddingLeft="16dp"
+               android:paddingRight="16dp"
+-              android:textColor="#FF263238"
++              android:textColor="@color/nfc_how_it_works_title_text_color"
+               android:textSize="24sp" />
+ 
+           <TextView
+@@ -50,14 +50,14 @@
+               android:paddingLeft="16dp"
+               android:paddingRight="16dp"
+               android:text="@string/nfc_how_it_works_content"
+-              android:textColor="#FF263238"
++              android:textColor="@color/nfc_how_it_works_content_text_color"
+               android:textSize="16sp" />
+         </LinearLayout>
+         <RelativeLayout
+             android:layout_width="match_parent"
+             android:layout_height="48dp"
+             android:layout_alignParentBottom="true"
+-            android:background="#FFB2DFDB" >
++            android:background="@color/nfc_how_it_works_footer_background" >
+           <Button
+               android:id="@+id/nfc_how_it_works_button"
+               android:background="?android:attr/selectableItemBackground"
+@@ -67,7 +67,7 @@
+               android:layout_marginRight="20dp"
+               android:text="@string/nfc_how_it_works_got_it"
+               android:textSize="14sp"
+-              android:textColor="#263238"
++              android:textColor="@color/nfc_how_it_works_got_it_text_color"
+               style="?android:attr/borderlessButtonStyle" />
+         </RelativeLayout>
+     </RelativeLayout>
+diff --git a/packages/apps/Settings/res/layout/permission_settings.xml b/packages/apps/Settings/res/layout/permission_settings.xml
+index f08b9d64f3881f93b9861874395d7c4e06b7e3f0..2067c02f147318d6b63a395fd146fedaea23ef49 100644
+--- a/packages/apps/Settings/res/layout/permission_settings.xml
++++ b/packages/apps/Settings/res/layout/permission_settings.xml
+@@ -43,7 +43,7 @@
+                 android:text="@string/permissions_label" />
+             <TextView android:id="@+id/security_settings_billing_desc"
+                 android:text="@string/security_settings_billing_desc"
+-                android:textColor="#ffffb060"
++                android:textColor="@color/security_settings_billing_desc_text_color"
+                 android:textAppearance="?android:attr/textAppearanceSmall"
+                 android:paddingTop="6dip"
+                 android:paddingBottom="6dip"
+diff --git a/packages/apps/Settings/res/layout/preference_importance_slider.xml b/packages/apps/Settings/res/layout/preference_importance_slider.xml
+index 38618079bb3fc8dded47bd6982bffa9dbabc9aca..7e340f952f6b37f305b281d467e8f6cbbe16baaa 100644
+--- a/packages/apps/Settings/res/layout/preference_importance_slider.xml
++++ b/packages/apps/Settings/res/layout/preference_importance_slider.xml
+@@ -61,7 +61,7 @@
+                 android:thumbTint="?android:attr/colorAccent"
+                 android:progressTint="?android:attr/colorAccent"
+                 style="@android:style/Widget.Material.SeekBar.Discrete"
+-                android:tickMarkTint="@android:color/black" />
++                android:tickMarkTint="@color/importance_secondary_slider_tickMarkTint_color" />
+ 
+     </FrameLayout>
+ 
+diff --git a/packages/apps/Settings/res/layout/settings_color_picker_item.xml b/packages/apps/Settings/res/layout/settings_color_picker_item.xml
+index c171950d187496c8c43a9dea38593aecfcc24316..d8fc8c1f9742a13f6e84db390119a2ebe91d481e 100644
+--- a/packages/apps/Settings/res/layout/settings_color_picker_item.xml
++++ b/packages/apps/Settings/res/layout/settings_color_picker_item.xml
+@@ -41,7 +41,7 @@
+         android:paddingBottom="8dp"
+         android:paddingRight="8dp"
+         android:paddingLeft="8dp"
+-        android:textColor="@android:color/black"
++        android:textColor="@color/text_color_black"
+         style="?android:attr/textAppearanceMedium" />
+ 
+ </LinearLayout>
+\ No newline at end of file
+diff --git a/packages/apps/Settings/res/layout/storage_internal_format.xml b/packages/apps/Settings/res/layout/storage_internal_format.xml
+index 8aec28f9abc45b8a40485e1d562bc8431b865f31..c90ed285f48c7bfaa87ef3e10a0063ad3539c6ff 100644
+--- a/packages/apps/Settings/res/layout/storage_internal_format.xml
++++ b/packages/apps/Settings/res/layout/storage_internal_format.xml
+@@ -46,7 +46,7 @@
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:text="@string/storage_menu_format"
+-            android:textColor="@android:color/white"
++            android:textColor="@color/text_color_white"
+             android:backgroundTint="@color/storage_wizard_button_red" />
+     </FrameLayout>
+ 
+diff --git a/packages/apps/Settings/res/layout/storage_summary.xml b/packages/apps/Settings/res/layout/storage_summary.xml
+index 7bc51df5e6ca6cc1cda3280b9d49e0ee60ad756e..c01d2dae5d840e11dd501c7fc5439823d9fe554f 100644
+--- a/packages/apps/Settings/res/layout/storage_summary.xml
++++ b/packages/apps/Settings/res/layout/storage_summary.xml
+@@ -33,7 +33,7 @@
+         android:singleLine="true"
+         android:textAlignment="viewStart"
+         android:textAppearance="@android:style/TextAppearance.Material.Subhead"
+-        android:textColor="?android:attr/colorAccent"
++        android:textColor="@color/storage_summary_title_color"
+         android:textSize="36sp"
+         android:ellipsize="marquee"
+         android:fadingEdge="horizontal" />
+diff --git a/packages/apps/Settings/res/layout/storage_wizard_navigation.xml b/packages/apps/Settings/res/layout/storage_wizard_navigation.xml
+index 94f9bafef2ea3399211bfc82b008662b68cdf9e3..191d4f2208d57f6b0af043a108e630fba25460ea 100644
+--- a/packages/apps/Settings/res/layout/storage_wizard_navigation.xml
++++ b/packages/apps/Settings/res/layout/storage_wizard_navigation.xml
+@@ -46,7 +46,7 @@
+         android:layout_marginBottom="16dp"
+         android:layout_marginEnd="16dp"
+         android:text="@string/wizard_next"
+-        android:textColor="@android:color/white"
++        android:textColor="@color/text_color_white"
+         android:backgroundTint="@color/storage_wizard_button" />
+ 
+ </LinearLayout>
+diff --git a/packages/apps/Settings/res/menu/manage_apps.xml b/packages/apps/Settings/res/menu/manage_apps.xml
+index 02ee2bbefdd694e76a2252f994bec6a5143decd0..267cff8b415895d4cbb6172961287af6968d7eab 100644
+--- a/packages/apps/Settings/res/menu/manage_apps.xml
++++ b/packages/apps/Settings/res/menu/manage_apps.xml
+@@ -29,6 +29,22 @@
+         android:id="@+id/hide_system"
+         android:title="@string/menu_hide_system"
+         android:showAsAction="never" />
++    <item
++        android:id="@+id/show_substratum"
++        android:title="@string/menu_show_substratum"
++        android:showAsAction="never" />
++    <item
++        android:id="@+id/hide_substratum"
++        android:title="@string/menu_hide_substratum"
++        android:showAsAction="never" />
++    <item
++        android:id="@+id/show_substratum_icons"
++        android:title="@string/menu_show_substratum_icons"
++        android:showAsAction="never" />
++    <item
++        android:id="@+id/hide_substratum_icons"
++        android:title="@string/menu_hide_substratum_icons"
++        android:showAsAction="never" />
+     <item
+         android:id="@+id/sort_order_alpha"
+         android:title="@string/sort_order_alpha"
+diff --git a/packages/apps/Settings/res/values/projekt_colors.xml b/packages/apps/Settings/res/values/projekt_colors.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d66eac2f68c41230ef0a636cb61892ad232b548
+--- /dev/null
++++ b/packages/apps/Settings/res/values/projekt_colors.xml
+@@ -0,0 +1,76 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (c) 2016-2017 Projekt Substratum
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++-->
++<resources>
++    <!-- Dashboard category and tile background -->
++    <color name="dashboard_category_title_background">@color/card_background</color>
++    <color name="selectable_card_background">@color/card_background</color>
++    <!-- Condition card colors -->
++    <color name="condition_card_background_color">@*android:color/accent_device_default_light</color>
++    <color name="condition_card_icon_color">@*android:color/primary_text_default_material_dark</color>
++    <color name="condition_card_title_text_color">@*android:color/primary_text_default_material_dark</color>
++    <color name="condition_card_expander_color">@*android:color/primary_text_default_material_dark</color>
++    <color name="condition_card_summary_text_color">@*android:color/primary_text_default_material_dark</color>
++    <color name="condition_card_divider_color">@android:color/white</color>
++    <color name="condition_card_first_button_text_color">@*android:color/primary_text_default_material_dark</color>
++    <color name="condition_card_second_button_text_color">@*android:color/primary_text_default_material_dark</color>
++    <!-- Storage Summary Title -->
++    <color name="storage_summary_title_color">@*android:color/accent_device_default_light</color>
++    <!-- Gesture settings switchbar background -->
++    <color name="gestures_switchbar_color">@android:color/white</color>
++    <!-- Storage icons -->
++    <color name="storage_public">#ff9e9e9e</color>
++    <color name="storage_warning">#fff4511e</color>
++    <color name="storage_private_1">#ff26a69a</color>
++    <color name="storage_private_2">#ffab47bc</color>
++    <color name="storage_private_3">#fff2a600</color>
++    <color name="storage_private_4">#ffec407a</color>
++    <color name="storage_private_5">#ffc0ca33</color>
++    <!-- Linear color bar -->
++    <color name="linear_color_bar_left">@*android:color/accent_device_default_light</color>
++    <color name="linear_color_bar_middle">@*android:color/accent_device_default_light</color>
++    <color name="linear_color_bar_right">#ffced7db</color>
++    <!-- External Icon Tint -->
++    <color name="external_tile_icon_tint_color">?android:attr/colorAccent</color>
++    <!-- Settings switchbar background -->
++    <color name="switchbar_background_color">?android:attr/colorSecondary</color>
++    <!-- Bluetooth pairing pin confirm dialog -->
++    <color name="bluetooth_pairing_caption">@*android:color/secondary_text_material_light</color>
++    <color name="bluetooth_pairing_code_message">@*android:color/secondary_text_material_light</color>
++    <color name="bluetooth_phonebook_sharing_message_confirm_pin">@*android:color/secondary_text_material_light</color>
++    <!-- App ops -->
++    <color name="switch_accent_color">@*android:color/accent_device_default_light</color>
++    <!-- Power Usage Hard colors-->
++    <color name="power_usage_ab_icon_tint">@android:color/white</color>
++    <!-- NFC hard colors -->
++    <color name="nfc_how_it_works_main_background">#FF80CBC4</color>
++    <color name="nfc_how_it_works_background">#FFB2DFDB</color>
++    <color name="nfc_how_it_works_title_text_color">#FF263238</color>
++    <color name="nfc_how_it_works_content_text_color">#FF263238</color>
++    <color name="nfc_how_it_works_footer_background">#FFB2DFDB</color>
++    <color name="nfc_how_it_works_got_it_text_color">#263238</color>
++    <!-- Permission Settings Hard colors-->
++    <color name="security_settings_billing_desc_text_color">#ffffb060</color>
++    <!-- Misc Hard colors-->
++    <color name="importance_secondary_slider_tickMarkTint_color">@android:color/black</color>
++    <color name="emergency_call_button_text_color">#ffffff</color>
++    <color name="owner_info_text_color">#B3FFFFFF</color>
++    <color name="data_usage_chart_series_fill_Color_Secondary">#ff80cbc4</color>
++    <color name="data_usage_sweep_limit_label_Color">#fff4511e</color>
++    <color name="text_color_black">@android:color/black</color>
++    <color name="text_color_white">@android:color/white</color>
++    <color name="background_color_white">@android:color/white</color>
++</resources>
+diff --git a/packages/apps/Settings/res/values/projekt_dimens.xml b/packages/apps/Settings/res/values/projekt_dimens.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..960c4943b62034f29059fe63f7d9638490a29616
+--- /dev/null
++++ b/packages/apps/Settings/res/values/projekt_dimens.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (c) 2017 Projekt Substratum
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++         http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++
++<resources>
++    <dimen name="dashboard_category_padding_bottom">8dip</dimen>
++</resources>
+diff --git a/packages/apps/Settings/res/values/projekt_strings.xml b/packages/apps/Settings/res/values/projekt_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5641da3d353dbbf5816e3d04a42d4b402b22653a
+--- /dev/null
++++ b/packages/apps/Settings/res/values/projekt_strings.xml
+@@ -0,0 +1,32 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (c) 2016-2017 Projekt Substratum
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++
++   <!-- Manage applications: show substratum overlays -->
++   <string name="filter_substratum_apps">Substratum overlays</string>
++   <string name="menu_show_substratum">Show overlays</string>
++   <string name="menu_hide_substratum">Hide overlays</string>
++
++   <!-- Manage applications: show substratum icon overlays -->
++   <string name="filter_substratum_icons">Substratum icon overlays</string>
++   <string name="menu_show_substratum_icons">Show icon overlays</string>
++   <string name="menu_hide_substratum_icons">Hide icon overlays</string>
++
++   <!-- Force authorize substratum packages -->
++   <string name="force_authorize_substratum_packages_title">Force authorize every theme app</string>
++   <string name="force_authorize_substratum_packages_summary">Allow theme apps from unknown sources</string>
++
++</resources>
+diff --git a/packages/apps/Settings/res/values/projekt_styles.xml b/packages/apps/Settings/res/values/projekt_styles.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..54fc2b61fd3c7b4f13af8b66cd30d1fb69cddacc
+--- /dev/null
++++ b/packages/apps/Settings/res/values/projekt_styles.xml
+@@ -0,0 +1,30 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2017 Projekt Substratum
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++
++<resources>
++    <style name="Theme.DateTimeSettingsSetupWizard" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
++
++    <style name="Theme.SettingsLicenseActivity" parent="@android:style/Theme.DeviceDefault.Light.Panel" />
++
++    <style name="Theme.AppPicker" parent="@android:style/Theme.DeviceDefault.Light.Dialog" />
++
++    <style name="Theme.SettingsDialog" parent="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
++
++    <style name="Theme.SettingsAlertDialog" parent="@*android:style/Theme.DeviceDefault.Light.Dialog.Alert" />
++
++    <style name="Theme.VoiceActivity" parent="@*android:style/Theme.DeviceDefault.Light.Voice" />
++</resources>
+diff --git a/packages/apps/Settings/res/values/themes.xml b/packages/apps/Settings/res/values/themes.xml
+index ffe802e2f2a9b464a6e5985994f03812abff82c3..acabe2195f4e5c8ed5c0008a2f42782c6595506d 100644
+--- a/packages/apps/Settings/res/values/themes.xml
++++ b/packages/apps/Settings/res/values/themes.xml
+@@ -196,13 +196,13 @@
+     <style name="ThemeOverlay.SwitchBar.Settings" parent="@*android:style/ThemeOverlay.DeviceDefault.Dark.ActionBar.Accent">
+         <item name="switchBarMarginStart">@dimen/switchbar_subsettings_margin_start</item>
+         <item name="switchBarMarginEnd">@dimen/switchbar_subsettings_margin_end</item>
+-        <item name="switchBarBackgroundColor">?android:attr/colorSecondary</item>
++        <item name="switchBarBackgroundColor">@color/switchbar_background_color</item>
+     </style>
+ 
+     <style name="ThemeOverlay.SwitchBar.SubSettings" parent="@android:style/ThemeOverlay.Material.Dark.ActionBar">
+         <item name="switchBarMarginStart">@dimen/switchbar_subsettings_margin_start</item>
+         <item name="switchBarMarginEnd">@dimen/switchbar_subsettings_margin_end</item>
+-        <item name="switchBarBackgroundColor">?android:attr/colorSecondary</item>
++        <item name="switchBarBackgroundColor">@color/switchbar_background_color</item>
+     </style>
+ 
+     <style name="Theme.DialogWhenLarge" parent="@*android:style/Theme.DeviceDefault.Settings.DialogWhenLarge">
+diff --git a/packages/apps/Settings/res/xml/development_prefs.xml b/packages/apps/Settings/res/xml/development_prefs.xml
+index d84b0084ec63f3594d8467d3e3c50dc50f6970f4..ce4f2aa9d5f3bb6c76d5681a303f663ecd8ede3e 100644
+--- a/packages/apps/Settings/res/xml/development_prefs.xml
++++ b/packages/apps/Settings/res/xml/development_prefs.xml
+@@ -33,6 +33,11 @@
+                 android:targetClass="com.android.settings.SetFullBackupPassword" />
+     </PreferenceScreen>
+ 
++    <SwitchPreference
++        android:key="tcg_arm"
++        android:title="@string/tcg_arm"
++        android:summary="@string/tcg_arm_summary"/>
++
+     <com.android.settingslib.RestrictedSwitchPreference
+         android:key="keep_screen_on"
+         android:title="@string/keep_screen_on"
+@@ -155,6 +160,11 @@
+             android:entries="@array/select_logpersist_titles"
+             android:entryValues="@array/select_logpersist_values" />
+ 
++        <SwitchPreference
++            android:key="force_authorize_substratum_packages"
++            android:title="@string/force_authorize_substratum_packages_title"
++            android:summary="@string/force_authorize_substratum_packages_summary" />
++
+     </PreferenceCategory>
+ 
+     <PreferenceCategory android:key="debug_networking_category"
+diff --git a/packages/apps/Settings/src/com/android/settings/ActivityPicker.java b/packages/apps/Settings/src/com/android/settings/ActivityPicker.java
+index 2c3436fc70547e80b4874d45c8b3d7d33a5f9c8e..ae61944cbe1406c91e0e19dfecdbcefb00136a8a 100644
+--- a/packages/apps/Settings/src/com/android/settings/ActivityPicker.java
++++ b/packages/apps/Settings/src/com/android/settings/ActivityPicker.java
+@@ -78,6 +78,10 @@ public class ActivityPicker extends AlertActivity implements
+         Parcelable parcel = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+         if (parcel instanceof Intent) {
+             mBaseIntent = (Intent) parcel;
++            mBaseIntent.setFlags(mBaseIntent.getFlags() & ~(Intent.FLAG_GRANT_READ_URI_PERMISSION
++                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
++                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
++                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
+         } else {
+             mBaseIntent = new Intent(Intent.ACTION_MAIN, null);
+             mBaseIntent.addCategory(Intent.CATEGORY_DEFAULT);
+diff --git a/packages/apps/Settings/src/com/android/settings/ChooseLockGeneric.java b/packages/apps/Settings/src/com/android/settings/ChooseLockGeneric.java
+index e0590415f4fc0cbeb99865d464e81fccad6f7635..1a70f541b4e5ec2b67f399067a4346104efc3ddb 100644
+--- a/packages/apps/Settings/src/com/android/settings/ChooseLockGeneric.java
++++ b/packages/apps/Settings/src/com/android/settings/ChooseLockGeneric.java
+@@ -167,16 +167,6 @@ public class ChooseLockGeneric extends SettingsActivity {
+                     ChooseLockSettingsHelper.EXTRA_KEY_FOR_FINGERPRINT, false);
+             mForChangeCredRequiredForBoot = getArguments() != null && getArguments().getBoolean(
+                     ChooseLockSettingsHelper.EXTRA_KEY_FOR_CHANGE_CRED_REQUIRED_FOR_BOOT);
+-            if (mIsSetNewPassword) {
+-                // In ACTION_SET_NEW_PARENT_PROFILE_PASSWORD or ACTION_SET_NEW_PASSWORD, the user
+-                // will be asked to confirm the password if one has been set.
+-                // On fingerprint supported device, fingerprint options are represented in the
+-                // options. If the user chooses to skip fingerprint setup, ChooseLockGeneric is
+-                // relaunched to only show options without fingerprint. In this case, we shouldn't
+-                // ask the user to confirm the password again.
+-                mPasswordConfirmed = getActivity().getIntent().getBooleanExtra(
+-                        PASSWORD_CONFIRMED, false);
+-            }
+ 
+             if (savedInstanceState != null) {
+                 mPasswordConfirmed = savedInstanceState.getBoolean(PASSWORD_CONFIRMED);
+@@ -247,11 +237,12 @@ public class ChooseLockGeneric extends SettingsActivity {
+                 showFactoryResetProtectionWarningDialog(key);
+                 return true;
+             } else if (KEY_SKIP_FINGERPRINT.equals(key)) {
+-                Intent chooseLockGenericIntent = new Intent(getActivity(), ChooseLockGeneric.class);
++                Intent chooseLockGenericIntent = new Intent(getActivity(),
++                    ChooseLockGeneric.InternalActivity.class);
+                 chooseLockGenericIntent.setAction(getIntent().getAction());
+                 // Forward the target user id to  ChooseLockGeneric.
+                 chooseLockGenericIntent.putExtra(Intent.EXTRA_USER_ID, mUserId);
+-                chooseLockGenericIntent.putExtra(PASSWORD_CONFIRMED, mPasswordConfirmed);
++                chooseLockGenericIntent.putExtra(CONFIRM_CREDENTIALS, !mPasswordConfirmed);
+                 startActivityForResult(chooseLockGenericIntent, SKIP_FINGERPRINT_REQUEST);
+                 return true;
+             } else {
+diff --git a/packages/apps/Settings/src/com/android/settings/DevelopmentSettings.java b/packages/apps/Settings/src/com/android/settings/DevelopmentSettings.java
+index 9815b418a00eca8d4d3badcee27b598392690ac7..c2e118151d7541d4fd2cd6076ea65ba371cfdb42 100644
+--- a/packages/apps/Settings/src/com/android/settings/DevelopmentSettings.java
++++ b/packages/apps/Settings/src/com/android/settings/DevelopmentSettings.java
+@@ -115,6 +115,7 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+     private static final String ENABLE_ADB = "enable_adb";
+     private static final String CLEAR_ADB_KEYS = "clear_adb_keys";
+     private static final String ENABLE_TERMINAL = "enable_terminal";
++    private static final String TCG_ARM_PROPERTY = "persist.tcg.mode";
+     private static final String KEEP_SCREEN_ON = "keep_screen_on";
+     private static final String BT_HCI_SNOOP_LOG = "bt_hci_snoop_log";
+     private static final String WEBVIEW_PROVIDER_KEY = "select_webview_provider";
+@@ -190,6 +191,7 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+     private static final String KEY_COLOR_MODE = "color_mode";
+     private static final String FORCE_RESIZABLE_KEY = "force_resizable_activities";
+     private static final String COLOR_TEMPERATURE_KEY = "color_temperature";
++    private static final String TCG_ARM_KEY = "tcg_arm";
+ 
+     private static final String BLUETOOTH_DISABLE_ABSOLUTE_VOLUME_KEY =
+                                     "bluetooth_disable_absolute_volume";
+@@ -214,6 +216,8 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+ 
+     private static final String OTA_DISABLE_AUTOMATIC_UPDATE_KEY = "ota_disable_automatic_update";
+ 
++    private static final String FORCE_AUTHORIZE_SUBSTRATUM_PACKAGES = "force_authorize_substratum_packages";
++
+     private static final int RESULT_DEBUG_APP = 1000;
+     private static final int RESULT_MOCK_LOCATION_APP = 1001;
+ 
+@@ -240,11 +244,14 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+     private boolean mHaveDebugSettings;
+     private boolean mDontPokeProperties;
+ 
++    private SwitchPreference mForceAuthorizeSubstratumPackages;
++
+     private SwitchPreference mEnableAdb;
+     private Preference mClearAdbKeys;
+     private SwitchPreference mEnableTerminal;
+     private Preference mBugreport;
+     private SwitchPreference mBugreportInPower;
++    private SwitchPreference mTcgArm;
+     private RestrictedSwitchPreference mKeepScreenOn;
+     private SwitchPreference mBtHciSnoopLog;
+     private RestrictedSwitchPreference mEnableOemUnlock;
+@@ -381,6 +388,7 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+ 
+         mBugreport = findPreference(BUGREPORT);
+         mBugreportInPower = findAndInitSwitchPref(BUGREPORT_IN_POWER_KEY);
++        mTcgArm = findAndInitSwitchPref(TCG_ARM_KEY);
+         mKeepScreenOn = (RestrictedSwitchPreference) findAndInitSwitchPref(KEEP_SCREEN_ON);
+         mBtHciSnoopLog = findAndInitSwitchPref(BT_HCI_SNOOP_LOG);
+         mEnableOemUnlock = (RestrictedSwitchPreference) findAndInitSwitchPref(ENABLE_OEM_UNLOCK);
+@@ -393,12 +401,14 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+         mForceAllowOnExternal = findAndInitSwitchPref(FORCE_ALLOW_ON_EXTERNAL_KEY);
+         mPassword = (PreferenceScreen) findPreference(LOCAL_BACKUP_PASSWORD);
+         mAllPrefs.add(mPassword);
++        mForceAuthorizeSubstratumPackages = findAndInitSwitchPref(FORCE_AUTHORIZE_SUBSTRATUM_PACKAGES);
+ 
+         if (!mUm.isAdminUser()) {
+             disableForUser(mEnableAdb);
+             disableForUser(mClearAdbKeys);
+             disableForUser(mEnableTerminal);
+             disableForUser(mPassword);
++            disableForUser(mForceAuthorizeSubstratumPackages);
+         }
+ 
+         mDebugAppPref = findPreference(DEBUG_APP_KEY);
+@@ -685,6 +695,7 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+                 Settings.Global.DEBUG_VIEW_ATTRIBUTES, 0) != 0);
+         updateSwitchPreference(mForceAllowOnExternal, Settings.Global.getInt(cr,
+                 Settings.Global.FORCE_ALLOW_ON_EXTERNAL, 0) != 0);
++        updateTcgArmOption();
+         updateHdcpValues();
+         updatePasswordSummary();
+         updateDebuggerOptions();
+@@ -727,6 +738,18 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+             updateColorTemperature();
+         }
+         updateBluetoothDisableAbsVolumeOptions();
++        updateForceAuthorizeSubstratumPackagesOptions();
++    }
++
++    private void writeForceAuthorizeSubstratumPackagesOptions() {
++        Settings.Secure.putInt(getActivity().getContentResolver(),
++                Settings.Secure.FORCE_AUTHORIZE_SUBSTRATUM_PACKAGES,
++                mForceAuthorizeSubstratumPackages.isChecked() ? 1 : 0);
++    }
++
++    private void updateForceAuthorizeSubstratumPackagesOptions() {
++        mForceAuthorizeSubstratumPackages.setChecked(Settings.Secure.getInt(getActivity().getContentResolver(),
++                Settings.Secure.FORCE_AUTHORIZE_SUBSTRATUM_PACKAGES, 0) != 0);
+     }
+ 
+     private void resetDangerousOptions() {
+@@ -1829,6 +1852,15 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+                 getActivity().getContentResolver(), Settings.Secure.ANR_SHOW_BACKGROUND, 0) != 0);
+     }
+ 
++    private void updateTcgArmOption() {
++        String prop = SystemProperties.get(TCG_ARM_PROPERTY, "global");
++        mTcgArm.setChecked("global".equals(prop));
++    }
++
++    private void writeTcgArmOption() {
++        SystemProperties.set(TCG_ARM_PROPERTY, mTcgArm.isChecked() ? "global" : "disabled");
++    }
++
+     private void confirmEnableOemUnlock() {
+         DialogInterface.OnClickListener onClickListener = new DialogInterface.OnClickListener() {
+             @Override
+@@ -1954,6 +1986,8 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+                     Settings.Global.BUGREPORT_IN_POWER_MENU,
+                     mBugreportInPower.isChecked() ? 1 : 0);
+             setBugreportStorageProviderStatus();
++        } else if (preference == mTcgArm) {
++            writeTcgArmOption();
+         } else if (preference == mKeepScreenOn) {
+             Settings.Global.putInt(getActivity().getContentResolver(),
+                     Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+@@ -2034,6 +2068,8 @@ public class DevelopmentSettings extends RestrictedSettingsFragment
+             writeUSBAudioOptions();
+         } else if (preference == mForceResizable) {
+             writeForceResizableOptions();
++        } else if (preference == mForceAuthorizeSubstratumPackages) {
++            writeForceAuthorizeSubstratumPackagesOptions();
+         } else if (INACTIVE_APPS_KEY.equals(preference.getKey())) {
+             startInactiveAppsFragment();
+         } else if (BACKGROUND_CHECK_KEY.equals(preference.getKey())) {
+diff --git a/packages/apps/Settings/src/com/android/settings/DeviceAdminAdd.java b/packages/apps/Settings/src/com/android/settings/DeviceAdminAdd.java
+index 9d4d8953307089aab6c13b74cd49ce5a86d9e738..2f6afd790f7391adefec1dac44b7c8d0e53a5e07 100644
+--- a/packages/apps/Settings/src/com/android/settings/DeviceAdminAdd.java
++++ b/packages/apps/Settings/src/com/android/settings/DeviceAdminAdd.java
+@@ -16,6 +16,8 @@
+ 
+ package com.android.settings;
+ 
++import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS;
++
+ import android.app.Activity;
+ import android.app.ActivityManagerNative;
+ import android.app.AlertDialog;
+@@ -88,7 +90,6 @@ public class DeviceAdminAdd extends Activity {
+     Handler mHandler;
+ 
+     DevicePolicyManager mDPM;
+-    AppOpsManager mAppOps;
+     DeviceAdminInfo mDeviceAdmin;
+     CharSequence mAddMsgText;
+     String mProfileOwnerName;
+@@ -113,19 +114,17 @@ public class DeviceAdminAdd extends Activity {
+     boolean mWaitingForRemoveMsg;
+     boolean mAddingProfileOwner;
+     boolean mAdminPoliciesInitialized;
+-    int mCurSysAppOpMode;
+-    int mCurToastAppOpMode;
+ 
+     boolean mIsCalledFromSupportDialog = false;
+ 
+     @Override
+     protected void onCreate(Bundle icicle) {
+         super.onCreate(icicle);
++        getWindow().addPrivateFlags(PRIVATE_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS);
+ 
+         mHandler = new Handler(getMainLooper());
+ 
+         mDPM = (DevicePolicyManager)getSystemService(Context.DEVICE_POLICY_SERVICE);
+-        mAppOps = (AppOpsManager)getSystemService(Context.APP_OPS_SERVICE);
+         PackageManager packageManager = getPackageManager();
+ 
+         if ((getIntent().getFlags()&Intent.FLAG_ACTIVITY_NEW_TASK) != 0) {
+@@ -447,24 +446,14 @@ public class DeviceAdminAdd extends Activity {
+     @Override
+     protected void onResume() {
+         super.onResume();
++        mActionButton.setEnabled(true);
+         updateInterface();
+-        // As long as we are running, don't let this admin overlay stuff on top of the screen.
+-        final int uid = mDeviceAdmin.getActivityInfo().applicationInfo.uid;
+-        final String pkg = mDeviceAdmin.getActivityInfo().applicationInfo.packageName;
+-        mCurSysAppOpMode = mAppOps.checkOp(AppOpsManager.OP_SYSTEM_ALERT_WINDOW, uid, pkg);
+-        mCurToastAppOpMode = mAppOps.checkOp(AppOpsManager.OP_TOAST_WINDOW, uid, pkg);
+-        mAppOps.setMode(AppOpsManager.OP_SYSTEM_ALERT_WINDOW, uid, pkg, AppOpsManager.MODE_IGNORED);
+-        mAppOps.setMode(AppOpsManager.OP_TOAST_WINDOW, uid, pkg, AppOpsManager.MODE_IGNORED);
+     }
+ 
+     @Override
+     protected void onPause() {
+         super.onPause();
+-        // As long as we are running, don't let this admin overlay stuff on top of the screen.
+-        final int uid = mDeviceAdmin.getActivityInfo().applicationInfo.uid;
+-        final String pkg = mDeviceAdmin.getActivityInfo().applicationInfo.packageName;
+-        mAppOps.setMode(AppOpsManager.OP_SYSTEM_ALERT_WINDOW, uid, pkg, mCurSysAppOpMode);
+-        mAppOps.setMode(AppOpsManager.OP_TOAST_WINDOW, uid, pkg, mCurToastAppOpMode);
++        mActionButton.setEnabled(false);
+         try {
+             ActivityManagerNative.getDefault().resumeAppSwitches();
+         } catch (RemoteException e) {
+diff --git a/packages/apps/Settings/src/com/android/settings/accessibility/ToggleAccessibilityServicePreferenceFragment.java b/packages/apps/Settings/src/com/android/settings/accessibility/ToggleAccessibilityServicePreferenceFragment.java
+index 196a4ab37291b94624fc05cd287a0e1891c1e77d..1f69768c0d60dc2583719f197d33f5d7268980b1 100644
+--- a/packages/apps/Settings/src/com/android/settings/accessibility/ToggleAccessibilityServicePreferenceFragment.java
++++ b/packages/apps/Settings/src/com/android/settings/accessibility/ToggleAccessibilityServicePreferenceFragment.java
+@@ -39,6 +39,8 @@ import android.view.MenuInflater;
+ import android.view.MenuItem;
+ import android.view.MotionEvent;
+ import android.view.View;
++import android.view.Window;
++import android.view.WindowManager;
+ import android.view.accessibility.AccessibilityManager;
+ import android.widget.ImageView;
+ import android.widget.LinearLayout;
+@@ -55,6 +57,8 @@ import com.android.settingslib.accessibility.AccessibilityUtils;
+ 
+ import java.util.List;
+ 
++import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS;
++
+ public class ToggleAccessibilityServicePreferenceFragment
+         extends ToggleFeaturePreferenceFragment implements DialogInterface.OnClickListener {
+ 
+@@ -178,6 +182,10 @@ public class ToggleAccessibilityServicePreferenceFragment
+ 
+                 ad.create();
+                 ad.getButton(AlertDialog.BUTTON_POSITIVE).setOnTouchListener(filterTouchListener);
++                Window window = ad.getWindow();
++                WindowManager.LayoutParams params = window.getAttributes();
++                params.privateFlags |= PRIVATE_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS;
++                window.setAttributes(params);
+                 return ad;
+             }
+             case DIALOG_ID_DISABLE_WARNING: {
+diff --git a/packages/apps/Settings/src/com/android/settings/accounts/ManageAccountsSettings.java b/packages/apps/Settings/src/com/android/settings/accounts/ManageAccountsSettings.java
+index 80d6bc14593eb06f08bd4fa4d82fb8def7358774..c84e0f463ee02e562868a1173d81fb849c095d51 100644
+--- a/packages/apps/Settings/src/com/android/settings/accounts/ManageAccountsSettings.java
++++ b/packages/apps/Settings/src/com/android/settings/accounts/ManageAccountsSettings.java
+@@ -36,6 +36,7 @@ import android.os.Bundle;
+ import android.os.UserHandle;
+ import android.support.v7.preference.Preference;
+ import android.support.v7.preference.Preference.OnPreferenceClickListener;
++import android.support.v7.preference.PreferenceGroup;
+ import android.support.v7.preference.PreferenceScreen;
+ import android.util.Log;
+ import android.view.LayoutInflater;
+@@ -83,7 +84,7 @@ public class ManageAccountsSettings extends AccountPreferenceBase
+ 
+     // If an account type is set, then show only accounts of that type
+     private String mAccountType;
+-    // Temporary hack, to deal with backward compatibility 
++    // Temporary hack, to deal with backward compatibility
+     // mFirstAccount is used for the injected preferences
+     private Account mFirstAccount;
+ 
+@@ -440,15 +441,18 @@ public class ManageAccountsSettings extends AccountPreferenceBase
+     }
+ 
+     /**
+-     * Filters through the preference list provided by GoogleLoginService.
++     * Recursively filters through the preference list provided by GoogleLoginService.
+      *
+      * This method removes all the invalid intent from the list, adds account name as extra into the
+      * intent, and hack the location settings to start it as a fragment.
+      */
+-    private void updatePreferenceIntents(PreferenceScreen prefs) {
++    private void updatePreferenceIntents(PreferenceGroup prefs) {
+         final PackageManager pm = getActivity().getPackageManager();
+         for (int i = 0; i < prefs.getPreferenceCount();) {
+             Preference pref = prefs.getPreference(i);
++            if (pref instanceof PreferenceGroup) {
++                updatePreferenceIntents((PreferenceGroup) pref);
++            }
+             Intent intent = pref.getIntent();
+             if (intent != null) {
+                 // Hack. Launch "Location" as fragment instead of as activity.
+@@ -497,8 +501,8 @@ public class ManageAccountsSettings extends AccountPreferenceBase
+                                 } else {
+                                     Log.e(TAG,
+                                             "Refusing to launch authenticator intent because"
+-                                            + "it exploits Settings permissions: "
+-                                            + prefIntent);
++                                                    + " it exploits Settings permissions: "
++                                                    + prefIntent);
+                                 }
+                                 return true;
+                             }
+@@ -518,20 +522,26 @@ public class ManageAccountsSettings extends AccountPreferenceBase
+     private boolean isSafeIntent(PackageManager pm, Intent intent) {
+         AuthenticatorDescription authDesc =
+                 mAuthenticatorHelper.getAccountTypeDescription(mAccountType);
+-        ResolveInfo resolveInfo = pm.resolveActivity(intent, 0);
++        ResolveInfo resolveInfo =
++            pm.resolveActivityAsUser(intent, 0, mUserHandle.getIdentifier());
+         if (resolveInfo == null) {
+             return false;
+         }
+         ActivityInfo resolvedActivityInfo = resolveInfo.activityInfo;
+         ApplicationInfo resolvedAppInfo = resolvedActivityInfo.applicationInfo;
+         try {
++            if (resolvedActivityInfo.exported) {
++                if (resolvedActivityInfo.permission == null) {
++                    return true; // exported activity without permission.
++                } else if (pm.checkPermission(resolvedActivityInfo.permission,
++                        authDesc.packageName) == PackageManager.PERMISSION_GRANTED) {
++                    return true;
++                }
++            }
+             ApplicationInfo authenticatorAppInf = pm.getApplicationInfo(authDesc.packageName, 0);
+-            return resolvedActivityInfo.exported
+-                    || resolvedAppInfo.uid == authenticatorAppInf.uid;
++            return  resolvedAppInfo.uid == authenticatorAppInf.uid;
+         } catch (NameNotFoundException e) {
+-            Log.e(TAG,
+-                    "Intent considered unsafe due to exception.",
+-                    e);
++            Log.e(TAG, "Intent considered unsafe due to exception.", e);
+             return false;
+         }
+     }
+diff --git a/packages/apps/Settings/src/com/android/settings/applications/AppCounter.java b/packages/apps/Settings/src/com/android/settings/applications/AppCounter.java
+index fb8d5809e771736c92f5ee3f97c6f0366ab2ab2a..852358dca3976d825a934d7fe2f56a5537675809 100644
+--- a/packages/apps/Settings/src/com/android/settings/applications/AppCounter.java
++++ b/packages/apps/Settings/src/com/android/settings/applications/AppCounter.java
+@@ -47,6 +47,7 @@ public abstract class AppCounter extends AsyncTask<Void, Void, Integer> {
+                 ParceledListSlice<ApplicationInfo> list =
+                         mIpm.getInstalledApplications(PackageManager.GET_DISABLED_COMPONENTS
+                                 | PackageManager.GET_DISABLED_UNTIL_USED_COMPONENTS
++                                | PackageManager.GET_META_DATA
+                                 | (user.isAdmin() ? PackageManager.GET_UNINSTALLED_PACKAGES : 0),
+                                 user.id);
+                 for (ApplicationInfo info : list.getList()) {
+diff --git a/packages/apps/Settings/src/com/android/settings/applications/AppOpsSummary.java b/packages/apps/Settings/src/com/android/settings/applications/AppOpsSummary.java
+index 7a2881cac77d09f839aba9de164db2c24fe8d28e..52518c3d1df680ce9d91e25cfbd85e10168fd29c 100644
+--- a/packages/apps/Settings/src/com/android/settings/applications/AppOpsSummary.java
++++ b/packages/apps/Settings/src/com/android/settings/applications/AppOpsSummary.java
+@@ -18,6 +18,8 @@ package com.android.settings.applications;
+ 
+ import android.app.Fragment;
+ import android.app.FragmentManager;
++import android.content.Context;
++import android.content.res.Resources;
+ import android.content.res.TypedArray;
+ import android.os.Bundle;
+ import android.preference.PreferenceFrameLayout;
+@@ -25,6 +27,7 @@ import android.support.v13.app.FragmentPagerAdapter;
+ import android.support.v4.view.PagerTabStrip;
+ import android.support.v4.view.ViewPager;
+ import android.view.LayoutInflater;
++import android.util.TypedValue;
+ import android.view.View;
+ import android.view.ViewGroup;
+ 
+@@ -35,7 +38,7 @@ import com.android.settings.R;
+ public class AppOpsSummary extends InstrumentedFragment {
+     // layout inflater object used to inflate views
+     private LayoutInflater mInflater;
+-    
++
+     private ViewGroup mContentContainer;
+     private View mRootView;
+     private ViewPager mViewPager;
+@@ -112,14 +115,13 @@ public class AppOpsSummary extends InstrumentedFragment {
+         mViewPager.setOnPageChangeListener(adapter);
+         PagerTabStrip tabs = (PagerTabStrip) rootView.findViewById(R.id.tabs);
+ 
+-        // This should be set in the XML layout, but PagerTabStrip lives in
+-        // support-v4 and doesn't have styleable attributes.
+-        final TypedArray ta = tabs.getContext().obtainStyledAttributes(
+-                new int[] { android.R.attr.colorAccent });
+-        final int colorAccent = ta.getColor(0, 0);
+-        ta.recycle();
+-
+-        tabs.setTabIndicatorColorResource(colorAccent);
++        Resources.Theme theme = tabs.getContext().getTheme();
++        TypedValue typedValue = new TypedValue();
++        theme.resolveAttribute(android.R.attr.colorAccent, typedValue, true);
++        final int colorAccent = typedValue.resourceId != 0
++                ? getContext().getColor(typedValue.resourceId)
++                : getContext().getColor(R.color.switch_accent_color);
++        tabs.setTabIndicatorColor(colorAccent);
+ 
+         // We have to do this now because PreferenceFrameLayout looks at it
+         // only when the view is added.
+diff --git a/packages/apps/Settings/src/com/android/settings/applications/LinearColorBar.java b/packages/apps/Settings/src/com/android/settings/applications/LinearColorBar.java
+index b637671f7317e1b997e9f8cae76f0224d7a8d075..b0b8b82e8c2c713ef799ab6ed3c674ed27773d97 100644
+--- a/packages/apps/Settings/src/com/android/settings/applications/LinearColorBar.java
++++ b/packages/apps/Settings/src/com/android/settings/applications/LinearColorBar.java
+@@ -15,6 +15,7 @@ import android.util.DisplayMetrics;
+ import android.view.MotionEvent;
+ import android.widget.LinearLayout;
+ import com.android.settings.Utils;
++import com.android.settings.R;
+ 
+ public class LinearColorBar extends LinearLayout {
+ 
+@@ -28,7 +29,7 @@ public class LinearColorBar extends LinearLayout {
+ 
+     private int mLeftColor;
+     private int mMiddleColor;
+-    private int mRightColor = RIGHT_COLOR;
++    private int mRightColor;
+ 
+     private boolean mShowIndicator = true;
+     private boolean mShowingGreen;
+@@ -70,7 +71,10 @@ public class LinearColorBar extends LinearLayout {
+                 ? 2 : 1;
+         mEdgeGradientPaint.setStrokeWidth(mLineWidth);
+         mEdgeGradientPaint.setAntiAlias(true);
+-        mLeftColor = mMiddleColor = Utils.getColorAccent(context);
++
++        mLeftColor = context.getResources().getColor(R.color.linear_color_bar_left);
++        mMiddleColor = context.getResources().getColor(R.color.linear_color_bar_middle);
++        mRightColor = context.getResources().getColor(R.color.linear_color_bar_right);
+     }
+ 
+     public void setOnRegionTappedListener(OnRegionTappedListener listener) {
+@@ -271,4 +275,4 @@ public class LinearColorBar extends LinearLayout {
+             canvas.drawRect(mRect, mPaint);
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/packages/apps/Settings/src/com/android/settings/applications/ManageApplications.java b/packages/apps/Settings/src/com/android/settings/applications/ManageApplications.java
+index 1594e23af8e5a1fa3d8c8bc80e65b617abe53935..11a92f451d057466872179c6d6b9675e8a1fd44b 100644
+--- a/packages/apps/Settings/src/com/android/settings/applications/ManageApplications.java
++++ b/packages/apps/Settings/src/com/android/settings/applications/ManageApplications.java
+@@ -107,6 +107,8 @@ public class ManageApplications extends InstrumentedFragment
+ 
+     private static final String EXTRA_SORT_ORDER = "sortOrder";
+     private static final String EXTRA_SHOW_SYSTEM = "showSystem";
++    private static final String EXTRA_SHOW_SUBSTRATUM = "showSubstratum";
++    private static final String EXTRA_SHOW_SUBSTRATUM_ICONS = "showSubstratumIcons";
+     private static final String EXTRA_HAS_ENTRIES = "hasEntries";
+     private static final String EXTRA_HAS_BRIDGE = "hasBridge";
+ 
+@@ -138,6 +140,8 @@ public class ManageApplications extends InstrumentedFragment
+     public static final int FILTER_APPS_USAGE_ACCESS = 13;
+     public static final int FILTER_APPS_WITH_OVERLAY = 14;
+     public static final int FILTER_APPS_WRITE_SETTINGS = 15;
++    public static final int FILTER_APPS_SUBSTRATUM_ICONS = 16;
++    public static final int FILTER_APPS_SUBSTRATUM = 17;
+ 
+     // This is the string labels for the filter modes above, the order must be kept in sync.
+     public static final int[] FILTER_LABELS = new int[]{
+@@ -187,6 +191,14 @@ public class ManageApplications extends InstrumentedFragment
+     // whether showing system apps.
+     private boolean mShowSystem;
+ 
++    // whether showing substratum overlays.
++    private boolean mShowSubstratum;
++    private boolean mShowSubstratumIcons;
++
++    // if app and icon overlay installed
++    private boolean mAppOverlayInstalled;
++    private boolean mIconOverlayInstalled;
++
+     private ApplicationsState mApplicationsState;
+ 
+     public int mListType;
+@@ -276,6 +288,9 @@ public class ManageApplications extends InstrumentedFragment
+         if (savedInstanceState != null) {
+             mSortOrder = savedInstanceState.getInt(EXTRA_SORT_ORDER, mSortOrder);
+             mShowSystem = savedInstanceState.getBoolean(EXTRA_SHOW_SYSTEM, mShowSystem);
++            mShowSubstratum = savedInstanceState.getBoolean(EXTRA_SHOW_SUBSTRATUM, mShowSubstratum);
++            mShowSubstratumIcons = savedInstanceState.getBoolean(EXTRA_SHOW_SUBSTRATUM_ICONS,
++                                                                 mShowSubstratumIcons);
+         }
+ 
+         mInvalidSizeStr = getActivity().getText(R.string.invalid_size_value);
+@@ -440,6 +455,8 @@ public class ManageApplications extends InstrumentedFragment
+         mResetAppsHelper.onSaveInstanceState(outState);
+         outState.putInt(EXTRA_SORT_ORDER, mSortOrder);
+         outState.putBoolean(EXTRA_SHOW_SYSTEM, mShowSystem);
++        outState.putBoolean(EXTRA_SHOW_SUBSTRATUM, mShowSubstratum);
++        outState.putBoolean(EXTRA_SHOW_SUBSTRATUM_ICONS, mShowSubstratumIcons);
+         outState.putBoolean(EXTRA_HAS_ENTRIES, mApplications.mHasReceivedLoadEntries);
+         outState.putBoolean(EXTRA_HAS_BRIDGE, mApplications.mHasReceivedBridgeCallback);
+     }
+@@ -543,6 +560,9 @@ public class ManageApplications extends InstrumentedFragment
+     }
+ 
+     void updateOptionsMenu() {
++        mAppOverlayInstalled = isOverlayInstalled("app");
++        mIconOverlayInstalled = isOverlayInstalled("icon");
++
+         if (mOptionsMenu == null) {
+             return;
+         }
+@@ -558,6 +578,15 @@ public class ManageApplications extends InstrumentedFragment
+                 && mListType != LIST_TYPE_HIGH_POWER);
+         mOptionsMenu.findItem(R.id.hide_system).setVisible(mShowSystem
+                 && mListType != LIST_TYPE_HIGH_POWER);
++
++        mOptionsMenu.findItem(R.id.show_substratum).setVisible(!mShowSubstratum
++                && mListType != LIST_TYPE_HIGH_POWER && mAppOverlayInstalled);
++        mOptionsMenu.findItem(R.id.hide_substratum).setVisible(mShowSubstratum
++                && mListType != LIST_TYPE_HIGH_POWER && mAppOverlayInstalled);
++        mOptionsMenu.findItem(R.id.show_substratum_icons).setVisible(!mShowSubstratumIcons
++                && mListType != LIST_TYPE_HIGH_POWER && mIconOverlayInstalled);
++        mOptionsMenu.findItem(R.id.hide_substratum_icons).setVisible(mShowSubstratumIcons
++                && mListType != LIST_TYPE_HIGH_POWER && mIconOverlayInstalled);
+     }
+ 
+     @Override
+@@ -577,6 +606,16 @@ public class ManageApplications extends InstrumentedFragment
+                 mShowSystem = !mShowSystem;
+                 mApplications.rebuild(false);
+                 break;
++            case R.id.show_substratum:
++            case R.id.hide_substratum:
++                mShowSubstratum = !mShowSubstratum;
++                mApplications.rebuild(false);
++                break;
++            case R.id.show_substratum_icons:
++            case R.id.hide_substratum_icons:
++                mShowSubstratumIcons = !mShowSubstratumIcons;
++                mApplications.rebuild(false);
++                break;
+             case R.id.reset_app_preferences:
+                 mResetAppsHelper.buildResetDialog();
+                 return true;
+@@ -636,6 +675,29 @@ public class ManageApplications extends InstrumentedFragment
+         mFilterAdapter.setFilterEnabled(FILTER_APPS_DISABLED, hasDisabledApps);
+     }
+ 
++    boolean isOverlayInstalled(String type) {
++        List<ApplicationInfo> packages = getActivity().getPackageManager()
++                .getInstalledApplications(PackageManager.GET_META_DATA);
++
++        for (ApplicationInfo packageInfo : packages) {
++            if (packageInfo.metaData != null) {
++                if (type.equals("app")) {
++                    if (packageInfo.metaData
++                                    .getString("Substratum_Parent") != null) {
++                        return true;
++                    }
++                }
++                if (type.equals("icon")) {
++                    if (packageInfo.metaData
++                                    .getString("Substratum_IconPack") != null) {
++                        return true;
++                    }
++                }
++            }
++        }
++        return false;
++    }
++
+     static class FilterSpinnerAdapter extends ArrayAdapter<CharSequence> {
+ 
+         private final ManageApplications mManageApplications;
+@@ -867,7 +929,15 @@ public class ManageApplications extends InstrumentedFragment
+             }
+             if (!mManageApplications.mShowSystem) {
+                 filterObj = new CompoundFilter(filterObj,
+-                        ApplicationsState.FILTER_DOWNLOADED_AND_LAUNCHER);
++                                               ApplicationsState.FILTER_DOWNLOADED_AND_LAUNCHER);
++            }
++            if (!mManageApplications.mShowSubstratum) {
++                filterObj = new CompoundFilter(filterObj,
++                                               ApplicationsState.FILTER_SUBSTRATUM);
++            }
++            if (!mManageApplications.mShowSubstratumIcons) {
++                filterObj = new CompoundFilter(filterObj,
++                                               ApplicationsState.FILTER_SUBSTRATUM_ICONS);
+             }
+             switch (mLastSortMode) {
+                 case R.id.sort_order_size:
+@@ -1249,6 +1319,12 @@ public class ManageApplications extends InstrumentedFragment
+                         if ((info.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) {
+                             return true;
+                         } else if ((info.flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
++                            if (info.metaData != null) {
++                                if (info.metaData.getString("Substratum_Parent") != null
++                                        || info.metaData.getString("Substratum_IconPack") != null) {
++                                    return false;
++                                }
++                            }
+                             return true;
+                         }
+                         Intent launchIntent = new Intent(Intent.ACTION_MAIN, null)
+diff --git a/packages/apps/Settings/src/com/android/settings/dashboard/DashboardAdapter.java b/packages/apps/Settings/src/com/android/settings/dashboard/DashboardAdapter.java
+index 6b2e145dc36df921913d24b9ee049b0bd567df4f..8259d39ee619ff025ad1bb25cb755813ca748dcb 100644
+--- a/packages/apps/Settings/src/com/android/settings/dashboard/DashboardAdapter.java
++++ b/packages/apps/Settings/src/com/android/settings/dashboard/DashboardAdapter.java
+@@ -19,6 +19,7 @@ import android.content.Context;
+ import android.content.pm.PackageManager;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.drawable.Icon;
++import android.graphics.PorterDuff.Mode;
+ import android.os.Bundle;
+ import android.support.v7.widget.PopupMenu;
+ import android.support.v7.widget.RecyclerView;
+@@ -114,10 +115,10 @@ public class DashboardAdapter extends RecyclerView.Adapter<DashboardAdapter.Dash
+         mSuggestions = suggestions;
+         mCategories = categories;
+ 
+-        // TODO: Better place for tinting?
+-        TypedValue tintColor = new TypedValue();
+-        mContext.getTheme().resolveAttribute(com.android.internal.R.attr.colorAccent,
+-                tintColor, true);
++        TypedValue tintColorValue = new TypedValue();
++        mContext.getResources().getValue(R.color.external_tile_icon_tint_color,
++                tintColorValue, true);
++
+         for (int i = 0; i < categories.size(); i++) {
+             for (int j = 0; j < categories.get(i).tiles.size(); j++) {
+                 Tile tile = categories.get(i).tiles.get(j);
+@@ -126,7 +127,11 @@ public class DashboardAdapter extends RecyclerView.Adapter<DashboardAdapter.Dash
+                         tile.intent.getComponent().getPackageName())) {
+                     // If this drawable is coming from outside Settings, tint it to match the
+                     // color.
+-                    tile.icon.setTint(tintColor.data);
++                    if (tintColorValue.type == TypedValue.TYPE_ATTRIBUTE) {
++                        mContext.getTheme().resolveAttribute(tintColorValue.data,
++                                tintColorValue, true);
++                    }
++                    tile.icon.setTint(tintColorValue.data).setTintMode(Mode.SRC_ATOP);
+                 }
+             }
+         }
+diff --git a/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSettings.java b/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSettings.java
+index 1cba34a64292bf69c8380311115a5ee9d9a9db34..288a7302558c7d3111dafd4906a21fa0f389e518 100644
+--- a/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSettings.java
++++ b/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSettings.java
+@@ -24,8 +24,10 @@ import android.app.Fragment;
+ import android.content.Context;
+ import android.content.DialogInterface;
+ import android.content.Intent;
++import android.content.res.Resources ;
+ import android.graphics.Color;
+ import android.graphics.drawable.Drawable;
++import android.graphics.PorterDuff;
+ import android.os.AsyncTask;
+ import android.os.Bundle;
+ import android.os.UserHandle;
+@@ -75,16 +77,22 @@ public class StorageSettings extends SettingsPreferenceFragment implements Index
+     private static final String TAG_VOLUME_UNMOUNTED = "volume_unmounted";
+     private static final String TAG_DISK_INIT = "disk_init";
+ 
+-    static final int COLOR_PUBLIC = Color.parseColor("#ff9e9e9e");
+-    static final int COLOR_WARNING = Color.parseColor("#fff4511e");
++    static int getColorPublic(Resources resources) {
++        return resources.getColor(R.color.storage_public);
++    }
++    static int getColorWarning(Resources resources) {
++        return resources.getColor(R.color.storage_warning);
++    }
+ 
+-    static final int[] COLOR_PRIVATE = new int[] {
+-            Color.parseColor("#ff26a69a"),
+-            Color.parseColor("#ffab47bc"),
+-            Color.parseColor("#fff2a600"),
+-            Color.parseColor("#ffec407a"),
+-            Color.parseColor("#ffc0ca33"),
+-    };
++    static int[] getColorPrivate(Resources resources) {
++        return new int[] {
++                resources.getColor(R.color.storage_private_1),
++                resources.getColor(R.color.storage_private_2),
++                resources.getColor(R.color.storage_private_3),
++                resources.getColor(R.color.storage_private_4),
++                resources.getColor(R.color.storage_private_5),
++        };
++    }
+ 
+     private StorageManager mStorageManager;
+ 
+@@ -167,11 +175,12 @@ public class StorageSettings extends SettingsPreferenceFragment implements Index
+         final List<VolumeInfo> volumes = mStorageManager.getVolumes();
+         Collections.sort(volumes, VolumeInfo.getDescriptionComparator());
+ 
++        int[] colorPrivate = getColorPrivate(getResources());
+         for (VolumeInfo vol : volumes) {
+             if (vol.getType() == VolumeInfo.TYPE_PRIVATE) {
+                 final long volumeTotalBytes = PrivateStorageInfo.getTotalSize(vol,
+                         sTotalInternalStorage);
+-                final int color = COLOR_PRIVATE[privateCount++ % COLOR_PRIVATE.length];
++                final int color = colorPrivate[privateCount++ % colorPrivate.length];
+                 mInternalCategory.addPreference(
+                         new StorageVolumePreference(context, vol, color, volumeTotalBytes));
+                 if (vol.isMountedReadable()) {
+@@ -181,7 +190,7 @@ public class StorageSettings extends SettingsPreferenceFragment implements Index
+                 }
+             } else if (vol.getType() == VolumeInfo.TYPE_PUBLIC) {
+                 mExternalCategory.addPreference(
+-                        new StorageVolumePreference(context, vol, COLOR_PUBLIC, 0));
++                        new StorageVolumePreference(context, vol, getColorPublic(getResources()), 0));
+             }
+         }
+ 
+@@ -193,7 +202,8 @@ public class StorageSettings extends SettingsPreferenceFragment implements Index
+                 // TODO: add actual storage type to record
+                 final Drawable icon = context.getDrawable(R.drawable.ic_sim_sd);
+                 icon.mutate();
+-                icon.setTint(COLOR_PUBLIC);
++                icon.setTint(getColorPublic(getResources()));
++                icon.setTintMode(PorterDuff.Mode.SRC_ATOP);
+ 
+                 final Preference pref = new Preference(context);
+                 pref.setKey(rec.getFsUuid());
+diff --git a/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSummaryPreference.java b/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSummaryPreference.java
+index e1cf7742ef7520238718d42d4ac69b0116e46b16..274179830cf6afe2ea61d206edba9bbd9e1d1295 100644
+--- a/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSummaryPreference.java
++++ b/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageSummaryPreference.java
+@@ -21,6 +21,7 @@ import android.graphics.Color;
+ import android.support.v7.preference.Preference;
+ import android.support.v7.preference.PreferenceViewHolder;
+ import android.view.View;
++import android.util.TypedValue;
+ import android.widget.ProgressBar;
+ import android.widget.TextView;
+ 
+@@ -28,12 +29,17 @@ import com.android.settings.R;
+ 
+ public class StorageSummaryPreference extends Preference {
+     private int mPercent = -1;
++    private int mSecondaryColor;
+ 
+     public StorageSummaryPreference(Context context) {
+         super(context);
+ 
+         setLayoutResource(R.layout.storage_summary);
+         setEnabled(false);
++
++        TypedValue typedValue = new TypedValue();
++        context.getTheme().resolveAttribute(android.R.attr.textColorSecondary, typedValue, true);
++        mSecondaryColor = context.getResources().getColor(typedValue.resourceId);
+     }
+ 
+     public void setPercent(int percent) {
+@@ -52,7 +58,7 @@ public class StorageSummaryPreference extends Preference {
+         }
+ 
+         final TextView summary = (TextView) view.findViewById(android.R.id.summary);
+-        summary.setTextColor(Color.parseColor("#8a000000"));
++        summary.setTextColor(mSecondaryColor);
+ 
+         super.onBindViewHolder(view);
+     }
+diff --git a/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageVolumePreference.java b/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageVolumePreference.java
+index 2ef42fa7b33f5ff39cf420b12bbad5d03a5afdb8..55d92c9cd80d22e687633041d42d488330006072 100644
+--- a/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageVolumePreference.java
++++ b/packages/apps/Settings/src/com/android/settings/deviceinfo/StorageVolumePreference.java
+@@ -20,6 +20,7 @@ import android.content.Context;
+ import android.content.res.ColorStateList;
+ import android.graphics.Color;
+ import android.graphics.drawable.Drawable;
++import android.graphics.PorterDuff;
+ import android.os.storage.StorageManager;
+ import android.os.storage.VolumeInfo;
+ import android.support.v7.preference.Preference;
+@@ -27,6 +28,7 @@ import android.support.v7.preference.PreferenceViewHolder;
+ import android.text.format.Formatter;
+ import android.view.View;
+ import android.view.View.OnClickListener;
++import android.util.TypedValue;
+ import android.widget.ImageView;
+ import android.widget.ProgressBar;
+ 
+@@ -44,6 +46,7 @@ public class StorageVolumePreference extends Preference {
+     private final VolumeInfo mVolume;
+ 
+     private int mColor;
++    private int mSecondaryColor;
+     private int mUsedPercent = -1;
+ 
+     // TODO: ideally, VolumeInfo should have a total physical size.
+@@ -54,6 +57,10 @@ public class StorageVolumePreference extends Preference {
+         mVolume = volume;
+         mColor = color;
+ 
++        TypedValue typedValue = new TypedValue();
++        context.getTheme().resolveAttribute(android.R.attr.textColorSecondary, typedValue, true);
++        mSecondaryColor = context.getResources().getColor(typedValue.resourceId);
++
+         setLayoutResource(R.layout.storage_volume);
+ 
+         setKey(volume.getId());
+@@ -83,7 +90,7 @@ public class StorageVolumePreference extends Preference {
+             }
+ 
+             if (freeBytes < mStorageManager.getStorageLowBytes(path)) {
+-                mColor = StorageSettings.COLOR_WARNING;
++                mColor = StorageSettings.getColorWarning(context.getResources());
+                 icon = context.getDrawable(R.drawable.ic_warning_24dp);
+             }
+ 
+@@ -94,6 +101,7 @@ public class StorageVolumePreference extends Preference {
+ 
+         icon.mutate();
+         icon.setTint(mColor);
++        icon.setTintMode(PorterDuff.Mode.SRC_ATOP);
+         setIcon(icon);
+ 
+         if (volume.getType() == VolumeInfo.TYPE_PUBLIC
+@@ -106,7 +114,7 @@ public class StorageVolumePreference extends Preference {
+     public void onBindViewHolder(PreferenceViewHolder view) {
+         final ImageView unmount = (ImageView) view.findViewById(R.id.unmount);
+         if (unmount != null) {
+-            unmount.setImageTintList(ColorStateList.valueOf(Color.parseColor("#8a000000")));
++            unmount.setImageTintList(ColorStateList.valueOf(mSecondaryColor));
+             unmount.setOnClickListener(mUnmountListener);
+         }
+ 
+diff --git a/packages/apps/Settings/src/com/android/settings/fuelgauge/PowerUsageDetail.java b/packages/apps/Settings/src/com/android/settings/fuelgauge/PowerUsageDetail.java
+index f091f6649e5985cc28d399a6e89c1ca55f682296..eae0ca14e95d8ef986143b8801e5d609f9998bfd 100644
+--- a/packages/apps/Settings/src/com/android/settings/fuelgauge/PowerUsageDetail.java
++++ b/packages/apps/Settings/src/com/android/settings/fuelgauge/PowerUsageDetail.java
+@@ -29,6 +29,7 @@ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManager.NameNotFoundException;
+ import android.graphics.drawable.Drawable;
++import android.graphics.PorterDuff;
+ import android.net.Uri;
+ import android.os.BatteryStats;
+ import android.os.Bundle;
+@@ -481,12 +482,14 @@ public class PowerUsageDetail extends PowerUsageBase implements Button.OnClickLi
+         if (appIcon == null) {
+             appIcon = getActivity().getPackageManager().getDefaultActivityIcon();
+         }
+-
++        if (appIcon != null) {
++            appIcon.setTintMode(PorterDuff.Mode.SRC_ATOP);
++        }
+         if (pkg == null && mPackages != null) {
+             pkg = mPackages[0];
+         }
+         AppHeader.createAppHeader(this, appIcon, title, pkg, uid,
+-                mDrainType != DrainType.APP ? android.R.color.white : 0);
++                mDrainType != DrainType.APP ? R.color.power_usage_ab_icon_tint : 0);
+     }
+ 
+     public void onClick(View v) {
+diff --git a/packages/apps/Settings/src/com/android/settings/widget/SwitchBar.java b/packages/apps/Settings/src/com/android/settings/widget/SwitchBar.java
+index 240c06296b0a76771b4974dc249f1deb4ef635a0..ce73a397f03bb38bb157736b3fa354ab9b045c77 100644
+--- a/packages/apps/Settings/src/com/android/settings/widget/SwitchBar.java
++++ b/packages/apps/Settings/src/com/android/settings/widget/SwitchBar.java
+@@ -24,6 +24,7 @@ import android.text.SpannableStringBuilder;
+ import android.text.TextUtils;
+ import android.text.style.TextAppearanceSpan;
+ import android.util.AttributeSet;
++import android.util.TypedValue;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -96,9 +97,17 @@ public class SwitchBar extends LinearLayout implements CompoundButton.OnCheckedC
+         final TypedArray a = context.obtainStyledAttributes(attrs, XML_ATTRIBUTES);
+         int switchBarMarginStart = (int) a.getDimension(0, 0);
+         int switchBarMarginEnd = (int) a.getDimension(1, 0);
+-        int switchBarBackgroundColor = (int) a.getColor(2, 0);
+         a.recycle();
+ 
++        TypedValue backgroundColorValue = new TypedValue();
++        mContext.getResources().getValue(R.color.switchbar_background_color,
++                backgroundColorValue, true);
++        if (backgroundColorValue.type == TypedValue.TYPE_ATTRIBUTE) {
++            context.getTheme().resolveAttribute(backgroundColorValue.data,
++                    backgroundColorValue, true);
++        }
++        int switchBarBackgroundColor = backgroundColorValue.data;
++
+         mTextView = (TextView) findViewById(R.id.switch_text);
+         mTextView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+         mLabel = getResources().getString(R.string.switch_off_text);
+diff --git a/packages/apps/Settings/tests/app/Android.mk b/packages/apps/Settings/tests/app/Android.mk
+index 979c27d93a52e9dc5a8cb3d6b55b5cc18b2eac18..2df9525d2d26c7dada4c549119b143349d5a425d 100644
+--- a/packages/apps/Settings/tests/app/Android.mk
++++ b/packages/apps/Settings/tests/app/Android.mk
+@@ -9,11 +9,13 @@ LOCAL_JAVA_LIBRARIES := android.test.runner bouncycastle
+ 
+ LOCAL_STATIC_JAVA_LIBRARIES := \
+     android-support-test \
++    guava \
+     mockito-target \
+     espresso-core \
+     espresso-contrib-nodep \
+     espresso-intents-nodep \
+-    ub-uiautomator
++    ub-uiautomator \
++    truth-prebuilt
+ 
+ # Include all test java files.
+ LOCAL_SRC_FILES := $(call all-java-files-under, src)
+diff --git a/packages/apps/Settings/tests/app/src/com/android/settings/ChooseLockGenericTest.java b/packages/apps/Settings/tests/app/src/com/android/settings/ChooseLockGenericTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..dee6697b7f1467864d7f3a2a7ec87882cf927d49
+--- /dev/null
++++ b/packages/apps/Settings/tests/app/src/com/android/settings/ChooseLockGenericTest.java
+@@ -0,0 +1,235 @@
++/*
++ * Copyright (C) 2017 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings;
++
++import android.app.Activity;
++import android.app.admin.DevicePolicyManager;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.support.test.filters.MediumTest;
++import android.support.test.rule.ActivityTestRule;
++import android.support.test.runner.AndroidJUnit4;
++import android.support.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
++import android.support.test.runner.lifecycle.Stage;
++import android.support.test.uiautomator.UiDevice;
++import android.support.test.uiautomator.UiObject;
++import android.support.test.uiautomator.UiSelector;
++
++import android.text.format.DateUtils;
++import android.view.KeyEvent;
++
++import com.android.settings.R;
++
++import java.util.Collection;
++
++import org.junit.After;
++import org.junit.Assert;
++import org.junit.Before;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++import static android.support.test.InstrumentationRegistry.getInstrumentation;
++import static com.google.common.truth.Truth.assertThat;
++import static org.junit.Assert.assertTrue;
++
++/**
++ * Tests for {@link ChooseLockGenericTest}
++ *
++ * m SettingsTests &&
++ * adb install \
++ * -r -g  ${ANDROID_PRODUCT_OUT}/data/app/SettingsTests/SettingsTests.apk &&
++ * adb shell am instrument -e class com.android.settings.ChooseLockGenericTest \
++ * -w com.android.settings.tests/android.support.test.runner.AndroidJUnitRunner
++ */
++@RunWith(AndroidJUnit4.class)
++@MediumTest
++public class ChooseLockGenericTest {
++    private static final long TIMEOUT = 5 * DateUtils.SECOND_IN_MILLIS;
++    private static final Intent PHISHING_ATTACK_INTENT = new Intent()
++            .putExtra("confirm_credentials", false)
++            .putExtra("password_confirmed", true);
++
++    private UiDevice mDevice;
++    private Context mTargetContext;
++    private String mSettingPackage;
++    private PackageManager mPackageManager;
++    @Rule
++    public ActivityTestRule<ChooseLockGeneric> mChooseLockGenericActivityRule =
++            new ActivityTestRule<>(
++                    ChooseLockGeneric.class,
++                    true /* enable touch at launch */,
++                    false /* don't launch at every test */);
++
++    @Before
++    public void setUp() throws Exception {
++        mDevice = UiDevice.getInstance(getInstrumentation());
++        mTargetContext = getInstrumentation().getTargetContext();
++        mSettingPackage = mTargetContext.getPackageName();
++        mPackageManager = mTargetContext.getPackageManager();
++
++        setPassword();
++    }
++
++    @After
++    public void tearDown() throws Exception {
++        clearPassword();
++    }
++
++    @Test
++    public void testConfirmLockPasswordShown_deviceWithPassword() throws Exception, Throwable {
++        // GIVEN a PIN password is set on this device at set up.
++        // WHEN ChooseLockGeneric is launched with no extras.
++        mChooseLockGenericActivityRule.launchActivity(null /* No extras */);
++        // THEN ConfirmLockPassword.InternalActivity is shown.
++        assertThat(getCurrentActivity()).isInstanceOf(ConfirmLockPassword.InternalActivity.class);
++    }
++
++    @Test
++    public void testConfirmLockPasswordShown_deviceWithPassword_phishingAttack()
++            throws Exception, Throwable {
++        // GIVEN a PIN password is set on this device at set up.
++        // WHEN ChooseLockGeneric is launched with extras to by-pass lock password confirmation.
++        mChooseLockGenericActivityRule.launchActivity(PHISHING_ATTACK_INTENT);
++        // THEN ConfirmLockPassword.InternalActivity is still shown.
++        assertThat(getCurrentActivity()).isInstanceOf(ConfirmLockPassword.InternalActivity.class);
++    }
++
++    private Activity getCurrentActivity() throws Throwable {
++        getInstrumentation().waitForIdleSync();
++        final Activity[] activity = new Activity[1];
++        getInstrumentation().runOnMainSync(new Runnable() {
++            @Override
++            public void run() {
++                Collection<Activity> activities = ActivityLifecycleMonitorRegistry.getInstance()
++                        .getActivitiesInStage(Stage.RESUMED);
++                activity[0] = activities.iterator().next();
++            }
++        });
++        return activity[0];
++    }
++
++    private void launchNewPassword() throws Exception {
++        Intent newPasswordIntent = new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD)
++                .setPackage(mSettingPackage)
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        getInstrumentation().getContext().startActivity(newPasswordIntent);
++        mDevice.waitForIdle();
++    }
++
++    /** Sets a PIN password, 12345, for testing. */
++    private void setPassword() throws Exception {
++        launchNewPassword();
++
++        if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
++            // Set "lock_none", but it actually means we don't want to enroll a fingerprint.
++            UiObject view = new UiObject(
++                    new UiSelector().resourceId(mSettingPackage + ":id/lock_none"));
++            assertTrue("lock_none", view.waitForExists(TIMEOUT));
++            view.click();
++            mDevice.waitForIdle();
++        }
++
++        // Pick PIN from the option list
++        UiObject view = new UiObject(new UiSelector()
++                .resourceId(mSettingPackage + ":id/lock_pin"));
++        assertTrue("lock_pin", view.waitForExists(TIMEOUT));
++        view.click();
++        mDevice.waitForIdle();
++
++        // Ignore any interstitial options
++        view = new UiObject(new UiSelector()
++                .resourceId(mSettingPackage + ":id/encrypt_dont_require_password"));
++        if (view.waitForExists(TIMEOUT)) {
++            view.click();
++            mDevice.waitForIdle();
++        }
++
++        // Yes, we really want to
++        view = new UiObject(new UiSelector()
++                .resourceId(mSettingPackage + ":id/next_button"));
++        if (view.waitForExists(TIMEOUT)) {
++            view.click();
++            mDevice.waitForIdle();
++        }
++
++        // Set our PIN
++        view = new UiObject(new UiSelector()
++                .resourceId(mSettingPackage + ":id/password_entry"));
++        assertTrue("password_entry", view.waitForExists(TIMEOUT));
++
++        // Enter it twice to confirm
++        enterTestPin();
++        enterTestPin();
++
++        mDevice.pressBack();
++    }
++
++    /** Clears the previous set PIN password. */
++    private void clearPassword() throws Exception {
++        launchNewPassword();
++
++        // Enter current PIN
++        UiObject view = new UiObject(
++                new UiSelector().resourceId(mSettingPackage + ":id/password_entry"));
++        if (!view.waitForExists(TIMEOUT)) {
++            // Odd, maybe there is a crash dialog showing; try dismissing it
++            mDevice.pressBack();
++            mDevice.waitForIdle();
++
++            assertTrue("password_entry", view.waitForExists(TIMEOUT));
++        }
++
++        enterTestPin();
++
++        // Set back to "none"
++        view = new UiObject(new UiSelector().resourceId(mSettingPackage + ":id/lock_none"));
++        assertTrue("lock_none", view.waitForExists(TIMEOUT));
++        view.click();
++        mDevice.waitForIdle();
++
++        // Yes, we really want "none" if prompted again
++        view = new UiObject(new UiSelector().resourceId(mSettingPackage + ":id/lock_none"));
++        if (view.waitForExists(TIMEOUT)) {
++            view.click();
++            mDevice.waitForIdle();
++        }
++
++        // Yes, we really want to
++        view = new UiObject(new UiSelector()
++                .resourceId("android:id/button1"));
++        if (view.waitForExists(TIMEOUT)) {
++            view.click();
++            mDevice.waitForIdle();
++        }
++
++        mDevice.pressBack();
++    }
++
++    private void enterTestPin() throws Exception {
++        mDevice.waitForIdle();
++        mDevice.pressKeyCode(KeyEvent.KEYCODE_1);
++        mDevice.pressKeyCode(KeyEvent.KEYCODE_2);
++        mDevice.pressKeyCode(KeyEvent.KEYCODE_3);
++        mDevice.pressKeyCode(KeyEvent.KEYCODE_4);
++        mDevice.pressKeyCode(KeyEvent.KEYCODE_5);
++        mDevice.waitForIdle();
++        mDevice.pressEnter();
++        mDevice.waitForIdle();
++    }
++}

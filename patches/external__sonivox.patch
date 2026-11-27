@@ -1,0 +1,68 @@
+diff --git a/external/sonivox/arm-wt-22k/lib_src/eas_mdls.c b/external/sonivox/arm-wt-22k/lib_src/eas_mdls.c
+index 296d783fa322b5df3e76a4df8e0e45750de14b10..8097ba4536cceb73778287f9b606a01339a10cd3 100644
+--- a/external/sonivox/arm-wt-22k/lib_src/eas_mdls.c
++++ b/external/sonivox/arm-wt-22k/lib_src/eas_mdls.c
+@@ -785,6 +785,11 @@ static EAS_RESULT NextChunk (SDLS_SYNTHESIZER_DATA *pDLSData, EAS_I32 *pPos, EAS
+     if ((result = EAS_HWGetDWord(pDLSData->hwInstData, pDLSData->fileHandle, pSize, EAS_FALSE)) != EAS_SUCCESS)
+         return result;
+ 
++    if (*pSize < 0) {
++        ALOGE("b/37093318");
++        return EAS_ERROR_FILE_FORMAT;
++    }
++
+     /* get form type for RIFF and LIST types */
+     if ((*pChunkType == CHUNK_RIFF) || (*pChunkType == CHUNK_LIST))
+     {
+diff --git a/external/sonivox/arm-wt-22k/lib_src/eas_wtsynth.c b/external/sonivox/arm-wt-22k/lib_src/eas_wtsynth.c
+index 9fcda7b2bdf7c155165822b54b98d9d83b0d366a..8488fe25173ea164a62496ed97045bc02ad5c932 100644
+--- a/external/sonivox/arm-wt-22k/lib_src/eas_wtsynth.c
++++ b/external/sonivox/arm-wt-22k/lib_src/eas_wtsynth.c
+@@ -28,6 +28,7 @@
+ */
+ 
+ // includes
++#define LOG_TAG "SYNTH"
+ #include "log/log.h"
+ #include <cutils/log.h>
+ 
+@@ -557,6 +558,14 @@ static EAS_BOOL WT_UpdateVoice (S_VOICE_MGR *pVoiceMgr, S_SYNTH *pSynth, S_SYNTH
+     else
+         temp += (pVoice->note + pSynth->globalTranspose) * 100;
+     intFrame.frame.phaseIncrement = WT_UpdatePhaseInc(pWTVoice, pArt, pChannel, temp);
++    temp = pWTVoice->loopEnd - pWTVoice->loopStart;
++    if (temp != 0) {
++        temp = temp << NUM_PHASE_FRAC_BITS;
++        if (intFrame.frame.phaseIncrement > temp) {
++            ALOGW("%p phaseIncrement=%d", pWTVoice, (int)intFrame.frame.phaseIncrement);
++            intFrame.frame.phaseIncrement %= temp;
++        }
++    }
+ 
+     /* call into engine to generate samples */
+     intFrame.pAudioBuffer = pVoiceMgr->voiceBuffer;
+diff --git a/external/sonivox/arm-wt-22k/lib_src/eas_xmf.c b/external/sonivox/arm-wt-22k/lib_src/eas_xmf.c
+index 830b6e578c9df68c7ab0d99c9d543354834f46f7..169eb7e0a80d4abf7fad02e90e322db14b0a66ab 100644
+--- a/external/sonivox/arm-wt-22k/lib_src/eas_xmf.c
++++ b/external/sonivox/arm-wt-22k/lib_src/eas_xmf.c
+@@ -27,6 +27,8 @@
+  *----------------------------------------------------------------------------
+ */
+ 
++#include <log/log.h>
++
+ #include "eas_data.h"
+ #include "eas_miditypes.h"
+ #include "eas_parser.h"
+@@ -649,6 +651,11 @@ static EAS_RESULT XMF_ReadNode (EAS_HW_DATA_HANDLE hwInstData, S_XMF_DATA *pXMFD
+         for ( ; numItems > 0; numItems--)
+         {
+             /* process this item */
++            if (offset <= nodeOffset) {
++                ALOGE("b/36725407: parser did not advance");
++                return EAS_ERROR_FILE_FORMAT;
++            }
++
+             if ((result = XMF_ReadNode(hwInstData, pXMFData, offset, &length)) != EAS_SUCCESS)
+                 return result;
+ 
