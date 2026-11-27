@@ -39,16 +39,16 @@ PATCHES=("$SCRIPT_DIR"/patches/*.patch)
 patch_err="$(mktemp)"
 applied=0
 for patchfile in "${PATCHES[@]}"; do
-  if (cd "$AOSP_ROOT" && git apply --binary --reverse --check "$patchfile" 2>/dev/null); then
+  if (cd "$AOSP_ROOT" && git apply --binary --whitespace=nowarn --reverse --check "$patchfile" 2>/dev/null); then
     continue
   fi
-  if ! (cd "$AOSP_ROOT" && git apply --binary --check "$patchfile" 2>"$patch_err"); then
+  if ! (cd "$AOSP_ROOT" && git apply --binary --whitespace=nowarn --check "$patchfile" 2>"$patch_err"); then
     echo "FATAL: $(basename "$patchfile") не применился (нужно чистое дерево android-7.1.2_r8):"
     head -5 "$patch_err"
     rm -f "$patch_err"
     exit 1
   fi
-  (cd "$AOSP_ROOT" && git apply --binary "$patchfile")
+  (cd "$AOSP_ROOT" && git apply --binary --whitespace=nowarn "$patchfile")
   applied=$((applied+1))
 done
 rm -f "$patch_err"
