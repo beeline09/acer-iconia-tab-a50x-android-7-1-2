@@ -85,6 +85,19 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init/picasso-gps.rc:system/etc/init/picasso-gps.rc
 endif
 
+# PICASSO: camera (sensors MT9P111 and MT9D115 through the HAL of the Acer ICS firmware,
+# loaded by the camera.tegra wrapper; see device/acer/picasso/camera/README.md).
+#   libmedia_shim       - symbols of libmedia removed in Android 7, needed by libnvomx
+#   libcamerahal_shim   - fixes the objects of Android 4.0 headers the HAL builds itself
+# The init file exports LD_SHIM_LIBS and creates the device node name libnvavp opens.
+# Everything is installed only together with the HAL, which is optional like GPS.
+ifneq (,$(wildcard vendor/acer/picasso/proprietary/lib/hw/camera.vendor.tegra.so))
+PRODUCT_PACKAGES += libmedia_shim libcamerahal_shim
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/camera/nvcamera.conf:system/etc/nvcamera.conf \
+    $(LOCAL_PATH)/rootdir/etc/init/picasso-camera.rc:system/etc/init/picasso-camera.rc
+endif
+
 # PICASSO: 256 MB zram swap
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init/zram.rc:system/etc/init/zram.rc \

@@ -1,0 +1,15 @@
+# Camera of the Acer ICS firmware.
+#
+# libcamerahal_shim fixes up the objects of Android 4.0 headers the HAL builds
+# itself (see device/acer/picasso/camera/README.md).
+#
+# Compatibility shims for its NVIDIA libraries: the linker adds the second library of
+# a pair to the dependency group of the first one (LD_SHIM_LIBS in bionic/linker). The
+# variable is read once per process, so it is exported globally; pairs are needed both
+# for the library name and for the full path, depending on how the library is loaded.
+#
+# libnvavp.so opens /dev/tegra_avpchannel, while the kernel registers the AVP driver
+# as "tegra_avp".
+on post-fs-data
+    export LD_SHIM_LIBS /system/lib/hw/camera.vendor.tegra.so\|libcamerahal_shim.so:/system/lib/hw/camera.vendor.tegra.so\|libutils_shim.so:libnvomx.so\|libmedia_shim.so:/system/lib/libnvomx.so\|libmedia_shim.so:libnvwinsys.so\|libgui_shim.so:/system/lib/libnvwinsys.so\|libgui_shim.so
+    symlink /dev/tegra_avp /dev/tegra_avpchannel

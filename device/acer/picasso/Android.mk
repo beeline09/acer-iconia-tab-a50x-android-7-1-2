@@ -29,6 +29,17 @@ include $(call all-makefiles-under,$(LOCAL_PATH))
 
 endif
 
+# PICASSO: support libraries of the camera HAL (see camera/README.md).
+# Subdirectory makefiles of the device tree are included for p4wifi only, and
+# build/tools/findleaves.py does not descend into a directory that has its own
+# Android.mk - so the file is included explicitly.
+ifeq ($(TARGET_DEVICE),picasso)
+
+include $(CLEAR_VARS)
+include $(LOCAL_PATH)/camera/Android.mk
+
+endif
+
 ifeq ($(TARGET_DEVICE),picasso)
 # PICASSO: graphics root cause - the EGL loader opened egl/libGLESv2_tegra.so
 # while the EGL interposer opened glv2tegra.so: two images of one driver

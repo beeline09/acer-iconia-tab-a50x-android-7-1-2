@@ -99,8 +99,9 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
         charger_res_images
 
+# The NVIDIA OMX plugin (libstagefrighthw) is not installed: on Android 7 its decoder
+# components corrupt the heap of mediaserver as soon as they are probed.
 PRODUCT_PACKAGES += \
-    libstagefrighthw \
     camera.tegra
 
 # Audio
@@ -145,7 +146,6 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.freeform_window_management.xml:system/etc/permissions/android.software.freeform_window_management.xml
 
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/camera/nvcamera.conf:system/etc/nvcamera.conf \
     $(LOCAL_PATH)/bluetooth/bt_vendor.conf:system/etc/bluetooth/bt_vendor.conf
 
 PRODUCT_CHARACTERISTICS := tablet,nosdcard

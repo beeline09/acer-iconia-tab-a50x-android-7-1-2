@@ -91,6 +91,10 @@ typedef struct wrapper_camera_device {
     camera_device_t base;
     int id;
     camera_device_t *vendor;
+    /* The preview window handed to the vendor HAL last. */
+    struct preview_stream_ops *preview_window;
+    /* A still capture was taken and the preview has not been started again. */
+    bool still_capture;
 } wrapper_camera_device_t;
 
 #define VENDOR_CALL(device, func, ...) ({ \
@@ -112,6 +116,22 @@ static int check_vendor_module()
     if (rv)
         ALOGE("failed to open vendor camera module");
     return rv;
+}
+
+/*
+ * The framework's camera2 adapter for HAL1 devices takes the parameters from getParameters()
+ * and passes them back in setParameters() without setting a still image format. A vendor HAL
+ * that reports picture-format-values but no default picture-format rejects such a round trip
+ * ("Only jpeg still pictures are supported"), so supply the default it expects.
+ */
+static void ensure_picture_format(android::CameraParameters &params)
+{
+    const char *format = params.get(android::CameraParameters::KEY_PICTURE_FORMAT);
+    const char *supported = params.get(android::CameraParameters::KEY_SUPPORTED_PICTURE_FORMATS);
+
+    if (format != NULL || supported == NULL || strstr(supported, "jpeg") == NULL)
+        return;
+    params.set(android::CameraParameters::KEY_PICTURE_FORMAT, "jpeg");
 }
 
 static char *camera_fixup_getparams(int id, const char *settings)
@@ -158,6 +178,8 @@ static char *camera_fixup_getparams(int id, const char *settings)
             __FUNCTION__, front_preview_fps);
     }
 
+    ensure_picture_format(params);
+
     android::String8 strParams = params.flatten();
     char *ret = strdup(strParams.string());
 
@@ -203,6 +225,8 @@ static char *camera_fixup_setparams(int id, const char *settings, struct camera_
         }
     }
 
+    ensure_picture_format(params);
+
     android::String8 strParams = params.flatten();
     char *ret = strdup(strParams.string());
 
@@ -223,7 +247,25 @@ static int camera_set_preview_window(struct camera_device *device,
     if (!device)
         return -EINVAL;
 
-    return VENDOR_CALL(device, set_preview_window, window);
+    {
+        wrapper_camera_device_t *wrapper = (wrapper_camera_device_t*) device;
+
+        /*
+         * After a still capture the framework sets the preview window again
+         * before starting the preview. The HAL of Android 4.0 then tries to
+         * allocate preview buffers with its camera graph still connected,
+         * fails ("Allocate Preview Buffers Failed") and never recovers. The
+         * window has not changed by then, so the request is dropped and
+         * start_preview resumes the preview with the buffers in place.
+         */
+        if (window && wrapper->preview_window && wrapper->still_capture)
+            return 0;
+
+        int rc = VENDOR_CALL(device, set_preview_window, window);
+        if (rc == 0)
+            wrapper->preview_window = window;
+        return rc;
+    }
 }
 
 static void camera_set_callbacks(struct camera_device *device,
@@ -287,7 +329,13 @@ static int camera_start_preview(struct camera_device *device)
     if (!device)
         return -EINVAL;
 
-    return VENDOR_CALL(device, start_preview);
+    {
+        wrapper_camera_device_t *wrapper = (wrapper_camera_device_t*) device;
+        int rc = VENDOR_CALL(device, start_preview);
+        if (rc == 0)
+            wrapper->still_capture = false;
+        return rc;
+    }
 }
 
 static void camera_stop_preview(struct camera_device *device)
@@ -399,7 +447,13 @@ static int camera_take_picture(struct camera_device *device)
     if (!device)
         return -EINVAL;
 
-    return VENDOR_CALL(device, take_picture);
+    {
+        wrapper_camera_device_t *wrapper = (wrapper_camera_device_t*) device;
+        int rc = VENDOR_CALL(device, take_picture);
+        if (rc == 0)
+            wrapper->still_capture = true;
+        return rc;
+    }
 }
 
 static int camera_cancel_picture(struct camera_device *device)
@@ -477,6 +531,11 @@ static int camera_send_command(struct camera_device *device,
     if (!device)
         return -EINVAL;
 
+    /* The focus move callback command appeared in Android 4.2; a vendor HAL built
+     * against Android 4.0 rejects it, which fails the whole capture request. */
+    if (cmd == CAMERA_CMD_ENABLE_FOCUS_MOVE_MSG)
+        return 0;
+
     return VENDOR_CALL(device, send_command, cmd, arg1, arg2);
 }
 
@@ -544,6 +603,8 @@ static int camera_device_open(const hw_module_t *module, const char *name,
     int rv = 0;
     int num_cameras = 0;
     int cameraid;
+    bool usable;
+    char *params = NULL;
     wrapper_camera_device_t *camera_device = NULL;
     camera_device_ops_t *camera_ops = NULL;
 
@@ -584,6 +645,23 @@ static int camera_device_open(const hw_module_t *module, const char *name,
         }
         ALOGV("%s: got vendor camera device 0x%08X",
                 __FUNCTION__, (uintptr_t)(camera_device->vendor));
+
+        /*
+         * The Acer HAL reports a successful open even when its camera objects
+         * could not be created (for example, when the AVP based NvMM service did
+         * not start) and crashes when such a device is released. An incomplete
+         * device is recognised by its empty parameter set. Its handle is left
+         * alone on purpose: closing it would take the whole process down.
+         */
+        params = camera_device->vendor->ops->get_parameters(camera_device->vendor);
+        usable = params != NULL && params[0] != '\0';
+        if (params != NULL)
+            camera_device->vendor->ops->put_parameters(camera_device->vendor, params);
+        if (!usable) {
+            ALOGE("vendor camera %d has no parameters after open", cameraid);
+            rv = -ENODEV;
+            goto fail;
+        }
 
         camera_ops = (camera_device_ops_t*)malloc(sizeof(*camera_ops));
         if (!camera_ops) {

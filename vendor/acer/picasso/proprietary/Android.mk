@@ -604,8 +604,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_aacdec_axf
+LOCAL_MODULE := nvmm_aacdec
 LOCAL_SRC_FILES := etc/firmware/nvmm_aacdec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -613,8 +614,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_adtsdec_axf
+LOCAL_MODULE := nvmm_adtsdec
 LOCAL_SRC_FILES := etc/firmware/nvmm_adtsdec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -622,8 +624,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_h264dec_axf
+LOCAL_MODULE := nvmm_h264dec
 LOCAL_SRC_FILES := etc/firmware/nvmm_h264dec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -631,8 +634,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_jpegdec_axf
+LOCAL_MODULE := nvmm_jpegdec
 LOCAL_SRC_FILES := etc/firmware/nvmm_jpegdec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -640,8 +644,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_jpegenc_axf
+LOCAL_MODULE := nvmm_jpegenc
 LOCAL_SRC_FILES := etc/firmware/nvmm_jpegenc.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -649,8 +654,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_manager_axf
+LOCAL_MODULE := nvmm_manager
 LOCAL_SRC_FILES := etc/firmware/nvmm_manager.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -658,8 +664,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_mp3dec_axf
+LOCAL_MODULE := nvmm_mp3dec
 LOCAL_SRC_FILES := etc/firmware/nvmm_mp3dec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -667,8 +674,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_mpeg4dec_axf
+LOCAL_MODULE := nvmm_mpeg4dec
 LOCAL_SRC_FILES := etc/firmware/nvmm_mpeg4dec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -676,8 +684,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_reference_axf
+LOCAL_MODULE := nvmm_reference
 LOCAL_SRC_FILES := etc/firmware/nvmm_reference.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -685,8 +694,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_service_axf
+LOCAL_MODULE := nvmm_service
 LOCAL_SRC_FILES := etc/firmware/nvmm_service.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -694,8 +704,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_sorensondec_axf
+LOCAL_MODULE := nvmm_sorensondec
 LOCAL_SRC_FILES := etc/firmware/nvmm_sorensondec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -703,8 +714,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_vc1dec_axf
+LOCAL_MODULE := nvmm_vc1dec
 LOCAL_SRC_FILES := etc/firmware/nvmm_vc1dec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -712,8 +724,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_wavdec_axf
+LOCAL_MODULE := nvmm_wavdec
 LOCAL_SRC_FILES := etc/firmware/nvmm_wavdec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -721,8 +734,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_wmadec_axf
+LOCAL_MODULE := nvmm_wmadec
 LOCAL_SRC_FILES := etc/firmware/nvmm_wmadec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -730,8 +744,9 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvmm_wmaprodec_axf
+LOCAL_MODULE := nvmm_wmaprodec
 LOCAL_SRC_FILES := etc/firmware/nvmm_wmaprodec.axf
+LOCAL_MODULE_SUFFIX := .axf
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
@@ -739,11 +754,24 @@ LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 include $(CLEAR_VARS)
-LOCAL_MODULE := fw_nvrm_avp_bin
+LOCAL_MODULE := nvrm_avp
 LOCAL_SRC_FILES := etc/firmware/nvrm_avp.bin
+LOCAL_MODULE_SUFFIX := .bin
 LOCAL_MODULE_CLASS := ETC
 LOCAL_MODULE_PATH := $(TARGET_OUT_ETC)/firmware
 LOCAL_MODULE_TAGS := optional
+LOCAL_STRIP_MODULE := false
+include $(BUILD_PREBUILT)
+
+# Camera HAL of the Acer ICS firmware for the sensors of the A500/A501 (MT9P111, MT9D115).
+# It is loaded by the wrapper module (camera.tegra) through the "vendor" module name.
+include $(CLEAR_VARS)
+LOCAL_MODULE := camera.vendor.tegra
+LOCAL_SRC_FILES := lib/hw/camera.vendor.tegra.so
+LOCAL_MODULE_CLASS := SHARED_LIBRARIES
+LOCAL_MODULE_PATH := $(TARGET_OUT)/lib/hw
+LOCAL_MODULE_TAGS := optional
+LOCAL_MODULE_SUFFIX := .so
 LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 

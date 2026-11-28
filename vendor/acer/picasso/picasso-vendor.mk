@@ -68,19 +68,27 @@ PRODUCT_PACKAGES += libnvwsi
 PRODUCT_PACKAGES += omxplayer
 PRODUCT_PACKAGES += glgps_nvidiaTegra2android
 PRODUCT_PACKAGES += fw_bcm4329_hcd
-PRODUCT_PACKAGES += fw_nvmm_aacdec_axf
-PRODUCT_PACKAGES += fw_nvmm_adtsdec_axf
-PRODUCT_PACKAGES += fw_nvmm_h264dec_axf
-PRODUCT_PACKAGES += fw_nvmm_jpegdec_axf
-PRODUCT_PACKAGES += fw_nvmm_jpegenc_axf
-PRODUCT_PACKAGES += fw_nvmm_manager_axf
-PRODUCT_PACKAGES += fw_nvmm_mp3dec_axf
-PRODUCT_PACKAGES += fw_nvmm_mpeg4dec_axf
-PRODUCT_PACKAGES += fw_nvmm_reference_axf
-PRODUCT_PACKAGES += fw_nvmm_service_axf
-PRODUCT_PACKAGES += fw_nvmm_sorensondec_axf
-PRODUCT_PACKAGES += fw_nvmm_vc1dec_axf
-PRODUCT_PACKAGES += fw_nvmm_wavdec_axf
-PRODUCT_PACKAGES += fw_nvmm_wmadec_axf
-PRODUCT_PACKAGES += fw_nvmm_wmaprodec_axf
-PRODUCT_PACKAGES += fw_nvrm_avp_bin
+# Прошивки сопроцессора AVP ставятся под теми именами, по которым их запрашивает ядро
+# (drivers/media/platform/tegra/avp/avp.c: request_firmware по имени библиотеки
+# и "nvrm_avp.bin"); иначе сервис NvMM не стартует и HAL камеры не открывает устройства.
+PRODUCT_PACKAGES += nvmm_aacdec
+PRODUCT_PACKAGES += nvmm_adtsdec
+PRODUCT_PACKAGES += nvmm_h264dec
+PRODUCT_PACKAGES += nvmm_jpegdec
+PRODUCT_PACKAGES += nvmm_jpegenc
+PRODUCT_PACKAGES += nvmm_manager
+PRODUCT_PACKAGES += nvmm_mp3dec
+PRODUCT_PACKAGES += nvmm_mpeg4dec
+PRODUCT_PACKAGES += nvmm_reference
+PRODUCT_PACKAGES += nvmm_service
+PRODUCT_PACKAGES += nvmm_sorensondec
+PRODUCT_PACKAGES += nvmm_vc1dec
+PRODUCT_PACKAGES += nvmm_wavdec
+PRODUCT_PACKAGES += nvmm_wmadec
+PRODUCT_PACKAGES += nvmm_wmaprodec
+PRODUCT_PACKAGES += nvrm_avp
+# Камера ставится на тех же условиях, что датчики и GPS: HAL камеры Acer из штатной
+# прошивки кладут в lib/hw/camera.vendor.tegra.so (см. README). Без него сборка — без камеры.
+ifneq (,$(wildcard vendor/acer/picasso/proprietary/lib/hw/camera.vendor.tegra.so))
+PRODUCT_PACKAGES += camera.vendor.tegra
+endif
