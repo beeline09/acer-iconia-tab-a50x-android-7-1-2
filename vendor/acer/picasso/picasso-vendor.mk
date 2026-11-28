@@ -9,6 +9,11 @@ PRODUCT_PACKAGES += lights.picasso
 ifneq (,$(wildcard vendor/acer/picasso/proprietary/lib/hw/sensors.tegra.so))
 PRODUCT_PACKAGES += sensors.tegra libakm
 endif
+# GPS ставится на тех же условиях: HAL чипа BCM4751 в выпущенных прошивках не было, его
+# берут из штатной прошивки Acer и кладут в lib/hw/ (см. README). Без него сборка — без GPS.
+ifneq (,$(wildcard vendor/acer/picasso/proprietary/lib/hw/gps.tegra.so))
+PRODUCT_PACKAGES += gps.tegra
+endif
 PRODUCT_PACKAGES += libardrv_dynamic
 PRODUCT_PACKAGES += libcgdrv
 PRODUCT_PACKAGES += libmllite

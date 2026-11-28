@@ -1,0 +1,24 @@
+# PICASSO: GPS - Broadcom BCM4751 on UART-B (/dev/ttyHS1), served by glgps through the
+# Acer ICS HAL (gps.tegra.so). The HAL connects to the "gps" socket. Installed only
+# together with the HAL (see device.mk).
+
+on post-fs-data
+    # NVRAM and the control pipe of the daemon
+    mkdir /data/gps 0770 gps system
+
+on boot
+    # UART of the chip and its standby line (active low)
+    chown gps system /dev/ttyHS1
+    chmod 0660 /dev/ttyHS1
+    write /sys/class/gpio/export 203
+    write /sys/class/gpio/gpio203/direction out
+    write /sys/class/gpio/gpio203/value 0
+    chown gps system /sys/class/gpio/gpio203/value
+    chmod 0664 /sys/class/gpio/gpio203/value
+
+service gps-daemon /system/bin/glgps_nvidiaTegra2android -c /system/etc/gps/gpsconfig.xml
+    class main
+    socket gps seqpacket 0660 gps system
+    user gps
+    group system inet
+    seclabel u:r:gpsd:s0

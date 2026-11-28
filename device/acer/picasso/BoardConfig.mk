@@ -77,3 +77,7 @@ MALLOC_IMPL := dlmalloc
 BOARD_EGL_NEEDS_FNW := true
 MAX_EGL_CACHE_KEY_SIZE := 4096
 MAX_EGL_CACHE_SIZE := 2146304
+
+# The GPS daemon from the Acer ICS firmware (glgps) is a non-PIE executable;
+# the linker runs non-PIE executables only when they are on this list.
+LINKER_NON_PIE_EXECUTABLES_HEADER_DIR := device/acer/picasso/linker

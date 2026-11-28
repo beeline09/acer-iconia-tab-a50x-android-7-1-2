@@ -52,6 +52,19 @@ LOCAL_MODULE_SUFFIX := .so
 LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
+# PICASSO: GPS HAL of the Broadcom BCM4751 (Acer ICS firmware). It drives the glgps
+# daemon over the "gps" socket; gps.tegra is the name hw_get_module() finds by
+# ro.board.platform.
+include $(CLEAR_VARS)
+LOCAL_MODULE := gps.tegra
+LOCAL_SRC_FILES := lib/hw/gps.tegra.so
+LOCAL_MODULE_CLASS := SHARED_LIBRARIES
+LOCAL_MODULE_PATH := $(TARGET_OUT)/lib/hw
+LOCAL_MODULE_TAGS := optional
+LOCAL_MODULE_SUFFIX := .so
+LOCAL_STRIP_MODULE := false
+include $(BUILD_PREBUILT)
+
 include $(CLEAR_VARS)
 LOCAL_MODULE := libardrv_dynamic
 LOCAL_SRC_FILES := lib/libardrv_dynamic.so

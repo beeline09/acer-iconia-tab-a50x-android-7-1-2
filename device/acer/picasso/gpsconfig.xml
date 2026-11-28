@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- glgps (Broadcom BCM4751 on UART-B); installed as /system/etc/gps/gpsconfig.xml.
+     acPortName/gpioNStdbyPath: the UART of the chip and its standby line (active low). -->
+<glgps xmlns="http://www.glpals.com/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.glpals.com/ glconfig.xsd" >
+
+<hal
+    acPortName="/dev/ttyHS1"
+    lBaudRate="115200"
+    cLogEnabled="false"
+    acLogDirectory="/data/gps/log/"
+    ctrlPipe="/data/gps/glgpsctrl"
+    lcsApiSockName="/dev/socket/gps"
+    gpioNStdbyPath="/sys/class/gpio/gpio203/value"
+    acNvStoDir="/data/gps/"
+    gpioDelayMs="120"
+    arp-supl-enable="false"
+/>
+
+<gll
+    LogPriMask="LOG_DEBUG"
+    LogFacMask="LOG_GLLAPI | LOG_NMEA | LOG_RAWDATA"
+    FrqPlan="FRQ_PLAN_26MHZ_2PPM"
+    RfType="GL_RF_4751_DANUBE_EXT_LNA"
+    PeriodicTimeOutSec="40"
+/>
+
+</glgps>

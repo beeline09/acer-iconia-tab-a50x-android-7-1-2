@@ -73,6 +73,15 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.sensor.compass.xml:system/etc/permissions/android.hardware.sensor.compass.xml
 endif
 
+# PICASSO: GPS (Broadcom BCM4751 on UART-B, served by glgps through the Acer ICS HAL).
+# The daemon config and the init file with the service are installed only together with
+# the HAL, which is optional in the same way as the sensors HAL (see picasso-vendor.mk).
+ifneq (,$(wildcard vendor/acer/picasso/proprietary/lib/hw/gps.tegra.so))
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/gpsconfig.xml:system/etc/gps/gpsconfig.xml \
+    $(LOCAL_PATH)/rootdir/etc/init/picasso-gps.rc:system/etc/init/picasso-gps.rc
+endif
+
 # PICASSO: 256 MB zram swap
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init/zram.rc:system/etc/init/zram.rc \

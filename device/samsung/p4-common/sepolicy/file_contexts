@@ -10,6 +10,7 @@
 /dev/nvmap                        u:object_r:gpu_device:s0
 /dev/rfkill                       u:object_r:rfkill_device:s0
 /dev/ttyHS0                       u:object_r:gps_device:s0
+/dev/ttyHS1                       u:object_r:gps_device:s0
 /dev/ttyHS2                       u:object_r:hci_attach_dev:s0
 /dev/ttyGS1                       u:object_r:radio_device:s0
 /dev/umts.*                       u:object_r:radio_device:s0
@@ -30,6 +31,7 @@
 
 # Should be in /vendor/bin ?
 /system/bin/gps_daemon.sh           u:object_r:gpsd_exec:s0
+/system/bin/glgps_nvidiaTegra2android u:object_r:gpsd_exec:s0
 /system/etc/gps.xml                 u:object_r:gps_data_file:s0
 /system/bin/macloader               u:object_r:macloader_exec:s0
 
