@@ -548,24 +548,71 @@ static const char* get_output_route(struct audio_device *adev)
     }
 }
 
-static const char* get_input_route(struct audio_device *adev)
+/* The codec of the tablet (WM8903) has no routing controls of the kind this HAL
+ * was written for ("Playback Path", "Capture MIC Path", "Input Source"): the
+ * playback paths are switched by DAPM of the kernel, and the capture path is
+ * set up here as the audio HAL of the Acer firmware does. The built-in
+ * microphone is connected to IN1, the microphone of a headset to IN2; both
+ * input multiplexers are set, because the single-ended mode of the input
+ * amplifier takes the signal from the inverting one. The input amplifiers are
+ * muted until they are switched on, and the digital capture volume is set to
+ * its maximum. */
+#define DIGITAL_CAPTURE_VOLUME 119
+
+static void set_mixer_value(struct mixer* mixer, const char* name, int value)
+{
+    struct mixer_ctl* ctl = mixer_get_ctl_by_name(mixer, name);
+
+    if (ctl != NULL)
+        mixer_ctl_set_value(ctl, 0, value);
+}
+
+static void set_mixer_enum(struct mixer* mixer, const char* name, const char* value)
+{
+    struct mixer_ctl* ctl = mixer_get_ctl_by_name(mixer, name);
+
+    if (ctl != NULL)
+        mixer_ctl_set_enum_by_string(ctl, value);
+}
+
+static void select_capture_path(struct audio_device *adev, struct mixer* mixer)
 {
     int in_device = AUDIO_DEVICE_BIT_IN | adev->in_device;
-    unsigned int mode = adev->mode;
+    struct mixer_ctl* ctl = NULL;
+    bool headset = false;
+    const char* left_input = NULL;
+    const char* right_input = NULL;
 
-    if (adev->mic_mute)
-        return "MIC OFF";
-
-    ALOGV("get_input_route() in_device %d mode %u", (in_device & ~AUDIO_DEVICE_BIT_IN), mode);
     switch(in_device) {
-        case AUDIO_DEVICE_IN_BUILTIN_MIC:
-            return "Main Mic";
         case AUDIO_DEVICE_IN_WIRED_HEADSET:
-            return "Hands Free Mic";
-        case AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET:
-            return "BT Sco Mic";
+            headset = true;
+            break;
+        case AUDIO_DEVICE_IN_BUILTIN_MIC:
         default:
-            return "MIC OFF";
+            break;
+    }
+    left_input = headset ? "IN2L" : "IN1L";
+    right_input = headset ? "IN2R" : "IN1R";
+    ALOGD("select_capture_path(): input %s", left_input);
+
+    if (mixer == NULL)
+        return;
+
+    set_mixer_enum(mixer, "Left Input Mux", left_input);
+    set_mixer_enum(mixer, "Left Input Inverting Mux", left_input);
+    set_mixer_enum(mixer, "Right Input Mux", right_input);
+    set_mixer_enum(mixer, "Right Input Inverting Mux", right_input);
+
+    /* the microphone of the headset is the jack input, which is off without a headset */
+    set_mixer_value(mixer, "Mic Jack Switch", headset);
+
+    set_mixer_value(mixer, "Left Input PGA Switch", 1);
+    set_mixer_value(mixer, "Right Input PGA Switch", 1);
+
+    ctl = mixer_get_ctl_by_name(mixer, "Digital Capture Volume");
+    if (ctl != NULL) {
+        mixer_ctl_set_value(ctl, 0, DIGITAL_CAPTURE_VOLUME);
+        mixer_ctl_set_value(ctl, 1, DIGITAL_CAPTURE_VOLUME);
     }
 }
 
@@ -580,73 +627,16 @@ static void select_devices(struct audio_device *adev, struct mixer* mixer)
     mixer_ctl_set_enum_by_string(m_route_ctl, out_route);
     ALOGD("select_devices(): Playback Path = %s", out_route);
 
-
-    m_route_ctl = mixer_get_ctl_by_name(mixer, "Capture MIC Path");
-    const char* in_route = get_input_route(adev);
-
-    mixer_ctl_set_enum_by_string(m_route_ctl, in_route);
-    ALOGD("select_devices(): Capture MIC Path = %s", in_route);
+    select_capture_path(adev, mixer);
 }
 
 static void select_input_source(struct audio_device *adev, struct mixer* mixer)
 {
-    // int input_source = adev->in_source;
+    /* The codec of the tablet has no control for the audio source: only the
+       path from the microphone is selected. */
+    ALOGD("select_input_source(): source %d", adev->in_source);
 
-    // switch (input_source) {
-    //     case AUDIO_SOURCE_DEFAULT:
-    //     case AUDIO_SOURCE_MIC:
-    //     case AUDIO_SOURCE_VOICE_COMMUNICATION:
-    //         audio_route_apply_path(adev->ar, "in-source-default");
-    //         break;
-    //     case AUDIO_SOURCE_CAMCORDER:
-    //         audio_route_apply_path(adev->ar, "in-source-camcorder");
-    //         break;
-    //     case AUDIO_SOURCE_VOICE_RECOGNITION:
-    //         audio_route_apply_path(adev->ar, "in-source-voice-recog");
-    //         break;
-    //     case AUDIO_SOURCE_VOICE_UPLINK:
-    //     case AUDIO_SOURCE_VOICE_DOWNLINK:
-    //     case AUDIO_SOURCE_VOICE_CALL:
-    //     default:
-    //         audio_route_apply_path(adev->ar, "in-source-default");
-    //         break;
-    //  }
-
-    // audio_route_update_mixer(adev->ar);
-
-    const char* source_name;
-    int input_source = adev->in_source;
-    struct mixer_ctl *ctl= mixer_get_ctl_by_name(mixer, "Input Source");
-
-    if (ctl == NULL) {
-        ALOGE("select_input_source: Error: Could not open mixer.");
-        return;
-    }
-
-    switch (input_source) {
-        case AUDIO_SOURCE_DEFAULT:
-        case AUDIO_SOURCE_MIC:
-        case AUDIO_SOURCE_VOICE_COMMUNICATION:
-            source_name = "Default";
-            break;
-        case AUDIO_SOURCE_CAMCORDER:
-            source_name = "Camcorder";
-            break;
-        case AUDIO_SOURCE_VOICE_RECOGNITION:
-            source_name = "Voice Recognition";
-            break;
-        case AUDIO_SOURCE_VOICE_UPLINK:
-        case AUDIO_SOURCE_VOICE_DOWNLINK:
-        case AUDIO_SOURCE_VOICE_CALL:
-        default:
-            source_name = "Default";
-            break;
-     }
-
-    mixer_ctl_set_enum_by_string(ctl, source_name);
-    ALOGD("select_input_source %s", source_name);
-
-    ALOGD("select_input_source: done.");
+    select_capture_path(adev, mixer);
  }
 
 static void select_voice_route(struct audio_device *adev, struct mixer* mixer)
