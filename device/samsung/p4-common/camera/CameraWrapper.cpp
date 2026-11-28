@@ -27,6 +27,11 @@
 #define LOG_TAG "CameraWrapper"
 #include <cutils/log.h>
 
+#include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
 #include <utils/threads.h>
 #include <utils/String8.h>
 #include <hardware/hardware.h>
@@ -87,14 +92,250 @@ camera_module_t HAL_MODULE_INFO_SYM = {
     reserved: {0}, /* remove compilation warnings */
 };
 
+static int proxyDequeueBuffer(struct preview_stream_ops *w, buffer_handle_t **buffer, int *stride);
+static int proxyEnqueueBuffer(struct preview_stream_ops *w, buffer_handle_t *buffer);
+static int proxyCancelBuffer(struct preview_stream_ops *w, buffer_handle_t *buffer);
+static int proxySetBufferCount(struct preview_stream_ops *w, int count);
+static int proxySetBuffersGeometry(struct preview_stream_ops *pw, int w, int h, int format);
+static int proxySetCrop(struct preview_stream_ops *w, int left, int top, int right, int bottom);
+static int proxySetUsage(struct preview_stream_ops *w, int usage);
+static int proxySetSwapInterval(struct preview_stream_ops *w, int interval);
+static int proxyGetMinUndequeuedBufferCount(const struct preview_stream_ops *w, int *count);
+static int proxyLockBuffer(struct preview_stream_ops *w, buffer_handle_t *buffer);
+static int proxySetTimestamp(struct preview_stream_ops *w, int64_t timestamp);
+
+/*
+ * Preview window handed to the vendor HAL.
+ *
+ * The HAL keeps the preview buffers it dequeues first. For every buffer it
+ * hands back to the window it dequeues the next one, and the end of stream
+ * reaches the HAL only with a buffer that comes out of its graph. Two things
+ * break this:
+ *
+ * - After a still capture the framework sets the preview window again and
+ *   starts the preview. The HAL then stops the preview, allocates the preview
+ *   buffers a second time with its graph still connected and fails.
+ * - The system camera application releases its preview surface before the
+ *   camera. The window does not take buffers any more, the HAL stops
+ *   dequeuing after the first failure, the end of stream never arrives, and
+ *   the HAL waits for it and for the disabling of its ports with a 10 second
+ *   timeout each: the camera stays busy all that time.
+ *
+ * The HAL is therefore given this window instead of the one of the
+ * framework. A window of the framework that is set again is not passed on;
+ * only when the framework takes its window back is the HAL told so, as
+ * before. As long as the window of the framework takes buffers they are
+ * passed on unchanged; buffers it does not take are kept and handed out
+ * again, so the buffers of the HAL keep circulating.
+ */
+struct PreviewProxy {
+    preview_stream_ops window;
+
+    android::Mutex lock;
+
+    /* The window of the framework; NULL while the framework has none. */
+    preview_stream_ops *target;
+    /* The window of the framework has refused a buffer since it was set. */
+    bool refused;
+
+    enum { MAX_BUFFERS = 32 };
+    /* Buffers handed out through this window and not taken back by their
+     * window yet. */
+    buffer_handle_t *buffers[MAX_BUFFERS];
+    /* The stride reported for every buffer of the list with its first dequeue. */
+    int strides[MAX_BUFFERS];
+    /* For every buffer of the list: whether the HAL holds it; a buffer the
+     * HAL does not hold is kept for reuse. */
+    bool heldByHal[MAX_BUFFERS];
+    int count;
+
+    PreviewProxy()
+            : target(NULL), refused(false), count(0) {
+        memset(&window, 0, sizeof(window));
+        memset(heldByHal, 0, sizeof(heldByHal));
+        window.dequeue_buffer = proxyDequeueBuffer;
+        window.enqueue_buffer = proxyEnqueueBuffer;
+        window.cancel_buffer = proxyCancelBuffer;
+        window.set_buffer_count = proxySetBufferCount;
+        window.set_buffers_geometry = proxySetBuffersGeometry;
+        window.set_crop = proxySetCrop;
+        window.set_usage = proxySetUsage;
+        window.set_swap_interval = proxySetSwapInterval;
+        window.get_min_undequeued_buffer_count = proxyGetMinUndequeuedBufferCount;
+        window.lock_buffer = proxyLockBuffer;
+        window.set_timestamp = proxySetTimestamp;
+    }
+
+    /* The lock must be held by the functions below. */
+
+    int indexOf(buffer_handle_t *buffer) {
+        for (int i = 0; i < count; i++)
+            if (buffers[i] == buffer)
+                return i;
+        return -1;
+    }
+
+    void remember(buffer_handle_t *buffer, int stride) {
+        if (indexOf(buffer) >= 0 || count == MAX_BUFFERS)
+            return;
+        buffers[count] = buffer;
+        strides[count] = stride;
+        heldByHal[count] = true;
+        count++;
+    }
+
+    void forget(int index) {
+        buffers[index] = buffers[count - 1];
+        strides[index] = strides[count - 1];
+        heldByHal[index] = heldByHal[count - 1];
+        count--;
+    }
+
+    void forgetReusable() {
+        for (int i = count - 1; i >= 0; i--)
+            if (!heldByHal[i])
+                forget(i);
+    }
+
+    /* A buffer of the window of the framework, or one kept for reuse. */
+    int dequeue(buffer_handle_t **bufferOut, int *stride) {
+        android::Mutex::Autolock autolock(lock);
+        if (target != NULL) {
+            int rc = target->dequeue_buffer(target, bufferOut, stride);
+            if (rc == 0) {
+                forgetReusable();
+                remember(*bufferOut, stride != NULL ? *stride : 0);
+                return 0;
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            if (heldByHal[i])
+                continue;
+            heldByHal[i] = true;
+            *bufferOut = buffers[i];
+            if (stride != NULL)
+                *stride = strides[i];
+            return 0;
+        }
+        ALOGE("preview window has no buffer left and takes none back");
+        return -ENODEV;
+    }
+
+    /* A buffer goes back to its window; a buffer the window does not take
+     * is kept for reuse. */
+    int giveBack(buffer_handle_t *buffer, bool cancel) {
+        android::Mutex::Autolock autolock(lock);
+        int index = indexOf(buffer);
+        if (target != NULL) {
+            int rc = cancel
+                    ? target->cancel_buffer(target, buffer)
+                    : target->enqueue_buffer(target, buffer);
+            if (rc == 0) {
+                if (index >= 0)
+                    forget(index);
+                return 0;
+            }
+            if (!refused) {
+                ALOGD("preview window of the framework refused a buffer (%d), keeping it", rc);
+                refused = true;
+            }
+        }
+        if (index >= 0)
+            heldByHal[index] = false;
+        return 0;
+    }
+
+    /* The framework sets its window, or takes it back (NULL). */
+    void setTarget(preview_stream_ops *windowOfFramework) {
+        android::Mutex::Autolock autolock(lock);
+        target = windowOfFramework;
+        refused = false;
+    }
+};
+
+static PreviewProxy *proxyOf(preview_stream_ops *window) {
+    return reinterpret_cast<PreviewProxy *>(window);
+}
+
+/* The wrapper owns the proxy for the time the HAL may use it. */
+static void proxyPut(PreviewProxy *proxy) {
+    delete proxy;
+}
+
+static int proxyDequeueBuffer(struct preview_stream_ops *w, buffer_handle_t **buffer, int *stride) {
+    return proxyOf(w)->dequeue(buffer, stride);
+}
+
+static int proxyEnqueueBuffer(struct preview_stream_ops *w, buffer_handle_t *buffer) {
+    return proxyOf(w)->giveBack(buffer, false);
+}
+
+static int proxyCancelBuffer(struct preview_stream_ops *w, buffer_handle_t *buffer) {
+    return proxyOf(w)->giveBack(buffer, true);
+}
+
+static int proxySetBufferCount(struct preview_stream_ops *w, int count) {
+    PreviewProxy *proxy = proxyOf(w);
+    android::Mutex::Autolock lock(proxy->lock);
+    return proxy->target != NULL ? proxy->target->set_buffer_count(proxy->target, count) : 0;
+}
+
+static int proxySetBuffersGeometry(struct preview_stream_ops *pw, int w, int h, int format) {
+    PreviewProxy *proxy = proxyOf(pw);
+    android::Mutex::Autolock lock(proxy->lock);
+    return proxy->target != NULL
+            ? proxy->target->set_buffers_geometry(proxy->target, w, h, format) : 0;
+}
+
+static int proxySetCrop(struct preview_stream_ops *w, int left, int top, int right, int bottom) {
+    PreviewProxy *proxy = proxyOf(w);
+    android::Mutex::Autolock lock(proxy->lock);
+    return proxy->target != NULL
+            ? proxy->target->set_crop(proxy->target, left, top, right, bottom) : 0;
+}
+
+static int proxySetUsage(struct preview_stream_ops *w, int usage) {
+    PreviewProxy *proxy = proxyOf(w);
+    android::Mutex::Autolock lock(proxy->lock);
+    return proxy->target != NULL ? proxy->target->set_usage(proxy->target, usage) : 0;
+}
+
+static int proxySetSwapInterval(struct preview_stream_ops *w, int interval) {
+    PreviewProxy *proxy = proxyOf(w);
+    android::Mutex::Autolock lock(proxy->lock);
+    return proxy->target != NULL
+            ? proxy->target->set_swap_interval(proxy->target, interval) : 0;
+}
+
+static int proxyGetMinUndequeuedBufferCount(const struct preview_stream_ops *w, int *count) {
+    PreviewProxy *proxy = proxyOf(const_cast<struct preview_stream_ops *>(w));
+    android::Mutex::Autolock lock(proxy->lock);
+    if (proxy->target == NULL) {
+        *count = 0;
+        return 0;
+    }
+    return proxy->target->get_min_undequeued_buffer_count(proxy->target, count);
+}
+
+static int proxyLockBuffer(struct preview_stream_ops *w, buffer_handle_t *buffer) {
+    PreviewProxy *proxy = proxyOf(w);
+    android::Mutex::Autolock lock(proxy->lock);
+    return proxy->target != NULL ? proxy->target->lock_buffer(proxy->target, buffer) : 0;
+}
+
+static int proxySetTimestamp(struct preview_stream_ops *w, int64_t timestamp) {
+    PreviewProxy *proxy = proxyOf(w);
+    android::Mutex::Autolock lock(proxy->lock);
+    return proxy->target != NULL ? proxy->target->set_timestamp(proxy->target, timestamp) : 0;
+}
+
 typedef struct wrapper_camera_device {
     camera_device_t base;
     int id;
     camera_device_t *vendor;
-    /* The preview window handed to the vendor HAL last. */
-    struct preview_stream_ops *preview_window;
-    /* A still capture was taken and the preview has not been started again. */
-    bool still_capture;
+    /* Preview window handed to the HAL; see PreviewProxy. */
+    PreviewProxy *proxy;
+    bool proxyHanded;
 } wrapper_camera_device_t;
 
 #define VENDOR_CALL(device, func, ...) ({ \
@@ -132,6 +373,40 @@ static void ensure_picture_format(android::CameraParameters &params)
     if (format != NULL || supported == NULL || strstr(supported, "jpeg") == NULL)
         return;
     params.set(android::CameraParameters::KEY_PICTURE_FORMAT, "jpeg");
+}
+
+/*
+ * The HAL lists the torch mode for the rear camera, but the tablet has no flash
+ * unit. As long as the mode is listed, the camera service opens the camera to
+ * update the torch status whenever a client registers with it.
+ */
+static void drop_torch_mode(android::CameraParameters &params)
+{
+    const char *modes = params.get(android::CameraParameters::KEY_SUPPORTED_FLASH_MODES);
+    const char *mode = params.get(android::CameraParameters::KEY_FLASH_MODE);
+    if (modes == NULL || strstr(modes, "torch") == NULL)
+        return;
+
+    bool torchSelected = mode != NULL &&
+            strcmp(mode, android::CameraParameters::FLASH_MODE_TORCH) == 0;
+    char *list = strdup(modes);
+    char *position = NULL;
+    android::String8 kept;
+
+    for (const char *entry = strtok_r(list, ",", &position); entry != NULL;
+            entry = strtok_r(NULL, ",", &position)) {
+        if (strcmp(entry, android::CameraParameters::FLASH_MODE_TORCH) == 0)
+            continue;
+        if (kept.length() > 0)
+            kept.append(",");
+        kept.append(entry);
+    }
+    free(list);
+
+    params.set(android::CameraParameters::KEY_SUPPORTED_FLASH_MODES, kept.string());
+    if (torchSelected)
+        params.set(android::CameraParameters::KEY_FLASH_MODE,
+                android::CameraParameters::FLASH_MODE_OFF);
 }
 
 static char *camera_fixup_getparams(int id, const char *settings)
@@ -179,6 +454,7 @@ static char *camera_fixup_getparams(int id, const char *settings)
     }
 
     ensure_picture_format(params);
+    drop_torch_mode(params);
 
     android::String8 strParams = params.flatten();
     char *ret = strdup(strParams.string());
@@ -226,6 +502,7 @@ static char *camera_fixup_setparams(int id, const char *settings, struct camera_
     }
 
     ensure_picture_format(params);
+    drop_torch_mode(params);
 
     android::String8 strParams = params.flatten();
     char *ret = strdup(strParams.string());
@@ -249,22 +526,33 @@ static int camera_set_preview_window(struct camera_device *device,
 
     {
         wrapper_camera_device_t *wrapper = (wrapper_camera_device_t*) device;
+        int rc = 0;
 
         /*
-         * After a still capture the framework sets the preview window again
-         * before starting the preview. The HAL of Android 4.0 then tries to
-         * allocate preview buffers with its camera graph still connected,
-         * fails ("Allocate Preview Buffers Failed") and never recovers. The
-         * window has not changed by then, so the request is dropped and
-         * start_preview resumes the preview with the buffers in place.
+         * The HAL gets the proxy with a window of the framework and keeps it
+         * while the framework has a window: a window that is set again (after
+         * a still capture) only changes what the proxy passes buffers to.
+         * Without a window of the framework the HAL is told so as usual, so
+         * that it renders to memory for preview callbacks only.
          */
-        if (window && wrapper->preview_window && wrapper->still_capture)
-            return 0;
-
-        int rc = VENDOR_CALL(device, set_preview_window, window);
-        if (rc == 0)
-            wrapper->preview_window = window;
-        return rc;
+        if (window == NULL) {
+            if (wrapper->proxyHanded) {
+                rc = VENDOR_CALL(device, set_preview_window, NULL);
+                if (rc != 0)
+                    return rc;
+                wrapper->proxyHanded = false;
+            }
+            wrapper->proxy->setTarget(NULL);
+        } else {
+            wrapper->proxy->setTarget(window);
+            if (!wrapper->proxyHanded) {
+                rc = VENDOR_CALL(device, set_preview_window, &wrapper->proxy->window);
+                if (rc != 0)
+                    return rc;
+                wrapper->proxyHanded = true;
+            }
+        }
+        return 0;
     }
 }
 
@@ -329,13 +617,7 @@ static int camera_start_preview(struct camera_device *device)
     if (!device)
         return -EINVAL;
 
-    {
-        wrapper_camera_device_t *wrapper = (wrapper_camera_device_t*) device;
-        int rc = VENDOR_CALL(device, start_preview);
-        if (rc == 0)
-            wrapper->still_capture = false;
-        return rc;
-    }
+    return VENDOR_CALL(device, start_preview);
 }
 
 static void camera_stop_preview(struct camera_device *device)
@@ -447,13 +729,7 @@ static int camera_take_picture(struct camera_device *device)
     if (!device)
         return -EINVAL;
 
-    {
-        wrapper_camera_device_t *wrapper = (wrapper_camera_device_t*) device;
-        int rc = VENDOR_CALL(device, take_picture);
-        if (rc == 0)
-            wrapper->still_capture = true;
-        return rc;
-    }
+    return VENDOR_CALL(device, take_picture);
 }
 
 static int camera_cancel_picture(struct camera_device *device)
@@ -579,6 +855,7 @@ static int camera_device_close(hw_device_t *device)
     wrapper_dev->vendor->common.close((hw_device_t*)wrapper_dev->vendor);
     if (wrapper_dev->base.ops)
         free(wrapper_dev->base.ops);
+    proxyPut(wrapper_dev->proxy);
     free(wrapper_dev);
 done:
 #ifdef HEAPTRACKER
@@ -663,6 +940,13 @@ static int camera_device_open(const hw_module_t *module, const char *name,
             goto fail;
         }
 
+        camera_device->proxy = new PreviewProxy;
+        if (!camera_device->proxy) {
+            ALOGE("preview proxy allocation fail");
+            rv = -ENOMEM;
+            goto fail;
+        }
+
         camera_ops = (camera_device_ops_t*)malloc(sizeof(*camera_ops));
         if (!camera_ops) {
             ALOGE("camera_ops allocation fail");
@@ -709,6 +993,8 @@ static int camera_device_open(const hw_module_t *module, const char *name,
 
 fail:
     if (camera_device) {
+        if (camera_device->proxy)
+            proxyPut(camera_device->proxy);
         free(camera_device);
         camera_device = NULL;
     }

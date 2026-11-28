@@ -38,12 +38,21 @@ are served by the camera HAL module of the Acer ICS firmware through the
   framework passes the parameters back unchanged. The wrapper also answers
   the focus move callback command, which the HAL of Android 4.0 does not
   know, and does not hand an incompletely opened device to the framework.
-* After a still capture the framework sets the preview window again and
-  starts the preview. The HAL then allocates preview buffers a second time
-  with its camera graph still connected, fails (`Allocate Preview Buffers
-  Failed`) and does not recover. The wrapper hands a new window to the HAL
-  only when the window really changes and drops the repeated request, so
-  the preview resumes with the buffers in place.
+* The HAL keeps the preview buffers it dequeues first and hands them back
+  through its window; the end of stream reaches it only with a buffer that
+  comes out of its graph. Two things break this: after a still capture the
+  framework sets the preview window again, and the HAL then allocates the
+  preview buffers a second time and fails; and the system camera application
+  releases its preview surface before the camera, so the window stopped
+  taking buffers and the HAL waited for the end of stream and for the
+  disabling of its ports with a 10 second timeout each. The wrapper therefore
+  hands the HAL a proxy window of its own (`PreviewProxy` in `CameraWrapper.cpp`)
+  and only swaps the window of the framework behind it. Buffers the window of
+  the framework no longer takes are kept by the proxy and handed out again.
+* The HAL lists the torch mode for the rear camera, but the tablet has no
+  flash unit. The wrapper removes the mode from the parameters: with it
+  listed, the camera service opens the camera to update the torch status
+  every time a client registers with it.
 * The HAL lists its sensors in `nvcamera.conf` by device node names of the
   kernel drivers of the sensors.
 * Opening a camera starts the NvMM service on the AVP coprocessor. The
@@ -71,11 +80,13 @@ expects it at `lib/hw/camera.vendor.tegra.so`:
 Both cameras take photos in the system camera application: the HAL delivers
 the JPEG (2592x1944 from the rear camera, 1600x1200 from the front one) and
 the preview continues after the capture, so photos can be taken one after
-another.
+another. The camera is released within a fraction of a second after the
+application closes it or is stopped.
 
-Known limitation: the system application destroys its preview surface before
-the camera is released. The HAL then cannot return the last preview buffers,
-waits for the end-of-stream event and for the disabling of the capture ports
-with a 10 second timeout each, and the camera stays busy for about 20
-seconds; the camera service rejects an attempt to open it during this time.
-Hardware video decoding is not available.
+The driver of the AVP coprocessor waits for its service thread without a
+timeout. If the coprocessor does not answer after a reset, the thread never
+leaves its wait, and closing the device ends in an endless wait in the
+kernel: the process of mediaserver stays in state D until reboot. This was
+observed once, at boot: the camera service did not come up. The camera
+service itself opens both cameras at boot for the torch check. Hardware
+video decoding is not available.
