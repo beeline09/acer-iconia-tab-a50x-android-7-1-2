@@ -1036,6 +1036,18 @@ static int avp_init(struct tegra_avp_info *avp)
 
 	tegra_init_legacy_irq_cop();
 
+	/* Initialize the avp_svc *first*, before the AVP is reset and its
+	 * mailbox interrupt is enabled: this creates RPC_CPU_PORT to be
+	 * ready for remote commands. The AVP connects to that port as soon
+	 * as its kernel has started; a request that arrives before the port
+	 * exists is refused and not repeated, and the service thread then
+	 * waits for the peer forever. Then reset the AVP, enable the
+	 * interrupt, and connect to the remote RPC_AVP_PORT to be able to
+	 * send library load/unload and suspend commands to it */
+	ret = avp_svc_start(avp->avp_svc);
+	if (ret)
+		goto err_avp_svc_start;
+
 	ret = avp_reset(avp, avp->reset_addr);
 	if (ret) {
 		pr_err("%s: cannot reset the AVP.. aborting..\n", __func__);
@@ -1043,13 +1055,6 @@ static int avp_init(struct tegra_avp_info *avp)
 	}
 
 	enable_irq(avp->mbox_from_avp_pend_irq);
-	/* Initialize the avp_svc *first*. This creates RPC_CPU_PORT to be
-	 * ready for remote commands. Then, connect to the
-	 * remote RPC_AVP_PORT to be able to send library load/unload and
-	 * suspend commands to it */
-	ret = avp_svc_start(avp->avp_svc);
-	if (ret)
-		goto err_avp_svc_start;
 
 	ep = trpc_create_connect(avp->rpc_node, "RPC_AVP_PORT", NULL,
 					  NULL, -1);
@@ -1066,11 +1071,11 @@ static int avp_init(struct tegra_avp_info *avp)
 	return 0;
 
 err_rpc_avp_port:
-	avp_svc_stop(avp->avp_svc);
-err_avp_svc_start:
 	disable_irq(avp->mbox_from_avp_pend_irq);
 err_reset:
 	avp_halt(avp);
+	avp_svc_stop(avp->avp_svc);
+err_avp_svc_start:
 err_req_fw:
 	nvmap_client_put(avp->nvmap_libs);
 err_nvmap_create_libs_client:

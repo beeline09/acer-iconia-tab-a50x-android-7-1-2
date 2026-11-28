@@ -50,9 +50,54 @@ are served by the camera HAL module of the Acer ICS firmware through the
   and only swaps the window of the framework behind it. Buffers the window of
   the framework no longer takes are kept by the proxy and handed out again.
 * The HAL lists the torch mode for the rear camera, but the tablet has no
-  flash unit. The wrapper removes the mode from the parameters: with it
-  listed, the camera service opens the camera to update the torch status
-  every time a client registers with it.
+  flash unit, so the wrapper removes the mode from the parameters.
+* Video: the recorder of Android 7 asks the HAL to deliver the recording
+  frames as graphic buffers (`store_meta_data_in_buffers`). The HAL answers
+  "ok" and keeps delivering pixel data (planar YUV 4:2:0, width x height x
+  1.5 bytes), which the encoder then rejects ("Unsupported metadata type").
+  The wrapper refuses the request, and the recorder uses the pixel data
+  instead. It also no longer passes the recorder's buffer count and format
+  commands to the HAL, which knows neither.
+* Video: `TARGET_HAS_LEGACY_CAMERA_HAL1` of p4-common makes the recorder of
+  the platform expect graphic buffers regardless of what the HAL answers
+  (`CAMCORDER_GRALLOC_SOURCE` in `libstagefright`). The patch of
+  `frameworks/av` adds `TARGET_CAMCORDER_GRALLOC_SOURCE` for that; picasso
+  sets it to `false` in `BoardConfig.mk` and keeps the flag itself, because
+  it also keeps the camera service inside mediaserver.
+* Video: Tegra 2 has no hardware video encoder (the software of the AVP
+  coprocessor has decoders and a JPEG encoder only), so video is encoded in
+  software. The normal speed preset of the H.264 encoder makes 5 frames per
+  second at 640x480 without NEON; picasso selects the fastest one
+  (`TARGET_SW_AVC_ENC_FASTEST`: no intra 4x4, no half-pel motion search, no
+  deblocking), which makes 10 to 15 depending on the scene, while the camera
+  delivers about 15.
+* Video: the recorder queued the frames the encoder did not keep up with and
+  discarded the queue when the recording stopped, so the end of the recording
+  was cut off. The patch of `frameworks/av` makes it drop the older waiting
+  frames instead (`kMaxQueuedVideoBuffers` in `MediaCodecSource.cpp`), and
+  the video track covers the whole recording.
+* Video: the camcorder profiles of the device are in
+  `device/acer/picasso/media/` (`media_profiles.xml`): the top profiles of
+  both cameras record at 640x480, and H.264 is declared up to 640x480 as
+  well, the resolution the encoder keeps up with. The profiles keep H.264:
+  because the software MPEG-4 encoder of the platform does not initialize at
+  640x480.
+* The camera service opens both cameras at boot (flash unit check), and
+  every client that lists the cameras opens them as well (the framework
+  takes the parameters of a HAL1 camera from an open device). Each open
+  starts the software of the AVP coprocessor. Two defects of its driver made
+  mediaserver hang in state D about once in eight boots; both are fixed in
+  `kernel/acer/picasso/drivers/media/platform/tegra/avp`:
+  * `avp_init()` reset the coprocessor and enabled its mailbox interrupt
+    before `avp_svc_start()` created the port the coprocessor connects to.
+    The connect request arrives about 10 ms after the reset and was refused
+    while the port did not exist yet ("remote requested unknown port
+    'RPC_CPU_PORT'"); it is not repeated, and the service thread waited for
+    the peer forever. The port is created before the reset now.
+  * `trpc_close()` woke only the waiters of the peer endpoint, not those of
+    the endpoint being closed, so `kthread_stop()` in `avp_svc_stop()` never
+    returned while the service thread was still waiting for a peer. The
+    endpoint's own waiters are woken now and see the closed port.
 * The HAL lists its sensors in `nvcamera.conf` by device node names of the
   kernel drivers of the sensors.
 * Opening a camera starts the NvMM service on the AVP coprocessor. The
@@ -77,16 +122,16 @@ expects it at `lib/hw/camera.vendor.tegra.so`:
 
 ## State
 
-Both cameras take photos in the system camera application: the HAL delivers
-the JPEG (2592x1944 from the rear camera, 1600x1200 from the front one) and
-the preview continues after the capture, so photos can be taken one after
-another. The camera is released within a fraction of a second after the
-application closes it or is stopped.
+Both cameras take photos and record video in the system camera application.
+The HAL delivers the JPEG (2592x1944 from the rear camera, 1600x1200 from
+the front one), the preview continues after a capture, and the camera is
+released within a fraction of a second after the application closes it or
+is stopped. Video is recorded at 640x480 in software: about 15 frames per
+second with a scene that is easy to encode and about 10 with a detailed one,
+and the video track covers the whole recording. Hardware video decoding is
+not available.
 
-The driver of the AVP coprocessor waits for its service thread without a
-timeout. If the coprocessor does not answer after a reset, the thread never
-leaves its wait, and closing the device ends in an endless wait in the
-kernel: the process of mediaserver stays in state D until reboot. This was
-observed once, at boot: the camera service did not come up. The camera
-service itself opens both cameras at boot for the torch check. Hardware
-video decoding is not available.
+The rear sensor did not start streaming once when its camera was opened for
+recording right after the front one: the HAL logged "NvMMCamera timeout",
+`startRecording()` failed, and the application showed its camera error
+dialog. Opening the camera again worked (seen once in fifteen openings).

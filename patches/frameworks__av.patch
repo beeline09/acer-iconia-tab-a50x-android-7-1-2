@@ -1871,15 +1871,20 @@ index 37fd5a51e309bb85d56cc7327050ff4d2c938dc9..706ba4e475539f6cb2f2d5cf54b76f8c
  
      if (err == OK) {
 diff --git a/frameworks/av/media/libstagefright/Android.mk b/frameworks/av/media/libstagefright/Android.mk
-index 38485021e02faa40d3eb003d5e3ca4288ccd5d69..c06f6a4280a0bfefd1d1c60aeca858f8e660dd50 100644
+index 38485021e02faa40d3eb003d5e3ca4288ccd5d69..bdf3132f8815f59602a487d5bb39a5a39ac17900 100644
 --- a/frameworks/av/media/libstagefright/Android.mk
 +++ b/frameworks/av/media/libstagefright/Android.mk
-@@ -124,6 +124,10 @@ LOCAL_SHARED_LIBRARIES += \
+@@ -124,6 +124,15 @@ LOCAL_SHARED_LIBRARIES += \
          libdl \
          libRScpp \
  
++# Camera HAL1 devices differ in what they put into the recording buffers: some
++# deliver gralloc handles (the legacy path below), others pixel data. A device
++# whose HAL1 delivers pixel data sets TARGET_CAMCORDER_GRALLOC_SOURCE to false.
 +ifeq ($(TARGET_HAS_LEGACY_CAMERA_HAL1),true)
++ifeq ($(TARGET_CAMCORDER_GRALLOC_SOURCE),)
 +LOCAL_CFLAGS += -DCAMCORDER_GRALLOC_SOURCE
++endif
 +endif
 +
  LOCAL_CFLAGS += -Wno-multichar -Werror -Wno-error=deprecated-declarations -Wall
@@ -2234,6 +2239,57 @@ index f42fbcf2973c6db6506c8fc92e9c11180e66290c..203792334a7879b08fbdc5eb9325a1c6
              return ERROR_BUFFER_TOO_SMALL;
          }
      }
+diff --git a/frameworks/av/media/libstagefright/MediaCodecSource.cpp b/frameworks/av/media/libstagefright/MediaCodecSource.cpp
+index ea5ef06a89e161b4fab4c05c969ce2868f70358b..276b0b9e46b010db1264383aa08af0d6dc2094d3 100644
+--- a/frameworks/av/media/libstagefright/MediaCodecSource.cpp
++++ b/frameworks/av/media/libstagefright/MediaCodecSource.cpp
+@@ -46,6 +46,9 @@ const int32_t kDefaultVideoEncoderDataSpace = HAL_DATASPACE_V0_BT709;
+ 
+ const int kStopTimeoutUs = 300000; // allow 1 sec for shutting down encoder
+ 
++// Video frames that may wait for the encoder at once, besides the input buffers of the encoder
++const size_t kMaxQueuedVideoBuffers = 2;
++
+ struct MediaCodecSource::Puller : public AHandler {
+     Puller(const sp<MediaSource> &source);
+ 
+@@ -78,10 +81,12 @@ private:
+         Queue()
+             : mReadPendingSince(0),
+               mPaused(false),
+-              mPulling(false) { }
++              mPulling(false),
++              mDropped(0) { }
+         int64_t mReadPendingSince;
+         bool mPaused;
+         bool mPulling;
++        int mDropped;
+         Vector<MediaBuffer *> mReadBuffers;
+ 
+         void flush();
+@@ -296,6 +301,22 @@ void MediaCodecSource::Puller::onMessageReceived(const sp<AMessage> &msg) {
+             }
+ 
+             if (mbuf != NULL) {
++                // A camera may deliver frames faster than a software encoder takes them. The
++                // frames waiting here are discarded when the recording stops (see stop()),
++                // which cuts off its end: the older frames are dropped instead, so that the
++                // encoder always gets the latest ones.
++                while (!mIsAudio && queue->mReadBuffers.size() >= kMaxQueuedVideoBuffers) {
++                    MediaBuffer *stale = *queue->mReadBuffers.begin();
++                    queue->mReadBuffers.erase(queue->mReadBuffers.begin());
++                    queue.unlock();
++                    stale->release();
++                    queue.lock();
++                    ++queue->mDropped;
++                    if (queue->mDropped % 30 == 1) {
++                        ALOGI("Video frames dropped in front of the encoder: %d",
++                                queue->mDropped);
++                    }
++                }
+                 queue->pushBuffer(mbuf);
+             }
+ 
 diff --git a/frameworks/av/media/libstagefright/NuMediaExtractor.cpp b/frameworks/av/media/libstagefright/NuMediaExtractor.cpp
 index 4558b3c1cf2b249763ec7ce55e58d4bb416ff27e..c3e8f2047336624067c4727acc73286f3c92bfbc 100644
 --- a/frameworks/av/media/libstagefright/NuMediaExtractor.cpp
@@ -2442,6 +2498,22 @@ index f1b81e18f65749386bca364b9085255b1db8742d..123fd253f7c4b501d5366cf6e41e9fa5
      int64_t mInputTimeUs;
  
      bool mSawInputEOS;
+diff --git a/frameworks/av/media/libstagefright/codecs/avcenc/Android.mk b/frameworks/av/media/libstagefright/codecs/avcenc/Android.mk
+index 70e531b8b1b6cc22da668ed7d207c3c4443242dd..d962a8a00a8f2c495a65f499a908d1809fce3718 100644
+--- a/frameworks/av/media/libstagefright/codecs/avcenc/Android.mk
++++ b/frameworks/av/media/libstagefright/codecs/avcenc/Android.mk
+@@ -9,6 +9,11 @@ LOCAL_MODULE_TAGS       := optional
+ LOCAL_STATIC_LIBRARIES  := libavcenc
+ LOCAL_SRC_FILES         := SoftAVCEnc.cpp
+ 
++# Speed preset of the encoder, see SoftAVCEnc.h (DEFAULT_ENC_SPEED).
++ifeq ($(TARGET_SW_AVC_ENC_FASTEST),true)
++LOCAL_CFLAGS            += -DDEFAULT_ENC_SPEED=IVE_FASTEST
++endif
++
+ LOCAL_C_INCLUDES := $(TOP)/external/libavc/encoder
+ LOCAL_C_INCLUDES += $(TOP)/external/libavc/common
+ LOCAL_C_INCLUDES += $(TOP)/frameworks/av/media/libstagefright/include
 diff --git a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.cpp b/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.cpp
 index 9e7a3be158a445d02d16f9c940e2b35d41e786c9..5b06722fbcbd7824990711d02ec803399b1f7d4e 100644
 --- a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.cpp
@@ -2480,10 +2552,24 @@ index 9e7a3be158a445d02d16f9c940e2b35d41e786c9..5b06722fbcbd7824990711d02ec80339
  
  android::SoftOMXComponent *createSoftOMXComponent(
 diff --git a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h b/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h
-index cf6f899af48d813f3f969eee08d469dea7f354b5..8b24b629eea0e6a9500fd2e34d590e2ef0975564 100644
+index cf6f899af48d813f3f969eee08d469dea7f354b5..ea50a694dc28fd87db2a5b47739c605a179a51b3 100644
 --- a/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h
 +++ b/frameworks/av/media/libstagefright/codecs/avcenc/SoftAVCEnc.h
-@@ -136,6 +136,8 @@ struct SoftAVC : public SoftVideoEncoderOMXComponent {
+@@ -43,7 +43,13 @@ namespace android {
+ #define DEFAULT_NUM_CORES           1
+ #define DEFAULT_NUM_CORES_PRE_ENC   0
+ #define DEFAULT_FPS                 30
++/* A board may select another speed preset in codecs/avcenc/Android.mk; without
++   NEON and with a CPU of about 1 GHz the normal one encodes VGA at 5 frames per
++   second, while the fastest one leaves out intra 4x4, half-pel motion search
++   and deblocking. */
++#ifndef DEFAULT_ENC_SPEED
+ #define DEFAULT_ENC_SPEED           IVE_NORMAL
++#endif
+ 
+ #define DEFAULT_MEM_REC_CNT         0
+ #define DEFAULT_RECON_ENABLE        0
+@@ -136,6 +142,8 @@ struct SoftAVC : public SoftVideoEncoderOMXComponent {
  protected:
      virtual ~SoftAVC();
  
@@ -2895,16 +2981,19 @@ index 96ca40509861d1fc262ee5d94e228fb798c54672..7599c13fd7bfe47d32a1e95984ae899f
          bits.skipBits(11);  // adts_buffer_fullness
  
 diff --git a/frameworks/av/media/libstagefright/omx/Android.mk b/frameworks/av/media/libstagefright/omx/Android.mk
-index e4fbd815c71d419b218958994f3c990fe0d4fbca..8fc788f4bc49117bd5d13ff31ca595df8f747cda 100644
+index e4fbd815c71d419b218958994f3c990fe0d4fbca..142253d9473784f352d60439762527ffaa1d0354 100644
 --- a/frameworks/av/media/libstagefright/omx/Android.mk
 +++ b/frameworks/av/media/libstagefright/omx/Android.mk
-@@ -31,6 +31,12 @@ LOCAL_SHARED_LIBRARIES :=               \
+@@ -31,6 +31,15 @@ LOCAL_SHARED_LIBRARIES :=               \
          libstagefright_foundation       \
          libdl
  
 +ifneq ($(TARGET_USES_MEDIA_EXTENSIONS),true)
++# must agree with libstagefright/Android.mk (TARGET_CAMCORDER_GRALLOC_SOURCE)
 +ifeq ($(TARGET_HAS_LEGACY_CAMERA_HAL1),true)
++ifeq ($(TARGET_CAMCORDER_GRALLOC_SOURCE),)
 +LOCAL_CFLAGS += -DCAMCORDER_GRALLOC_SOURCE
++endif
 +endif
 +endif
 +

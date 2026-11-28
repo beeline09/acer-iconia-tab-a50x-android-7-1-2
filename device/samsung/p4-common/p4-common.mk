@@ -29,8 +29,10 @@ PRODUCT_PACKAGES := \
     init.modem.rc \
     ueventd.p3.rc
 
+# Camcorder profiles: a product sets CAMCORDER_PROFILES_XML to its own file
+# before inheriting this one (picasso does: its video is encoded in software).
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/media/media_profiles.xml:system/etc/media_profiles.xml \
+    $(if $(CAMCORDER_PROFILES_XML),$(CAMCORDER_PROFILES_XML),$(LOCAL_PATH)/media/media_profiles.xml):system/etc/media_profiles.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:system/etc/media_codecs_google_audio.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_telephony.xml:system/etc/media_codecs_google_telephony.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_video_le.xml:system/etc/media_codecs_google_video_le.xml \
@@ -41,6 +43,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/keylayout/sec_keyboard.kl:system/usr/keylayout/sec_keyboard.kl \
     $(LOCAL_PATH)/keylayout/Vendor_04e8_Product_7021.kl:system/usr/keylayout/Vendor_04e8_Product_7021.kl \
     $(LOCAL_PATH)/sec_touchscreen.idc:system/usr/idc/sec_touchscreen.idc
+CAMCORDER_PROFILES_XML :=
 
 PRODUCT_COPY_FILES += \
      $(LOCAL_PATH)/gps.conf:system/etc/gps.conf \

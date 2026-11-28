@@ -447,6 +447,17 @@ void trpc_close(struct trpc_endpoint *ep)
 	BUG_ON(!ep->ready);
 	ep->ready = false;
 	port->closed = true;
+	/*
+	 * the endpoint itself may be waiting for a peer or for a message;
+	 * without the wake-up its thread would never see the closed port
+	 * (avp_svc_stop closes the endpoint its service thread waits on)
+	 */
+	if (ep->connect_done) {
+		pr_info("%s: %s closed while waiting for a peer\n",
+			__func__, port->name);
+		complete(ep->connect_done);
+	}
+	wake_up_all(&ep->msg_waitq);
 	if (peer->ready) {
 		need_close_op = true;
 		/* the peer may be waiting for a message */

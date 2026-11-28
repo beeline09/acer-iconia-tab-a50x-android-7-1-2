@@ -39,23 +39,8 @@
 #include <camera/Camera.h>
 #include <camera/CameraParameters.h>
 
-// Back facing camera
-#define CAM_ID_S5K5CCGX 0
-
-// Front facing camera
-#define CAM_ID_S5K5BBGX 1
-
-#define CAMERA_FLASH "/sys/devices/virtual/sec/sec_s5k5ccgx/cameraflash"
-
 static android::Mutex gCameraWrapperLock;
 static camera_module_t *gVendorModule = 0;
-
-static char *currentVideoSize = NULL;
-static int frameworkWidth = -1;
-static int frameworkHeight = -1;
-
-static int front_preview_fps = -1;
-
 
 static int camera_device_open(const hw_module_t *module, const char *name,
                 hw_device_t **device);
@@ -331,7 +316,6 @@ static int proxySetTimestamp(struct preview_stream_ops *w, int64_t timestamp) {
 
 typedef struct wrapper_camera_device {
     camera_device_t base;
-    int id;
     camera_device_t *vendor;
     /* Preview window handed to the HAL; see PreviewProxy. */
     PreviewProxy *proxy;
@@ -342,8 +326,6 @@ typedef struct wrapper_camera_device {
     wrapper_camera_device_t *__wrapper_dev = (wrapper_camera_device_t*) device; \
     __wrapper_dev->vendor->ops->func(__wrapper_dev->vendor, ##__VA_ARGS__); \
 })
-
-#define CAMERA_ID(device) (((wrapper_camera_device_t *)(device))->id)
 
 static int check_vendor_module()
 {
@@ -377,8 +359,7 @@ static void ensure_picture_format(android::CameraParameters &params)
 
 /*
  * The HAL lists the torch mode for the rear camera, but the tablet has no flash
- * unit. As long as the mode is listed, the camera service opens the camera to
- * update the torch status whenever a client registers with it.
+ * unit, so the mode is removed from what the framework sees.
  */
 static void drop_torch_mode(android::CameraParameters &params)
 {
@@ -409,106 +390,16 @@ static void drop_torch_mode(android::CameraParameters &params)
                 android::CameraParameters::FLASH_MODE_OFF);
 }
 
-static char *camera_fixup_getparams(int id, const char *settings)
+static char *camera_fixup_params(const char *settings)
 {
     android::CameraParameters params;
     params.unflatten(android::String8(settings));
-
-    // fix params here
-    const char* supportedPreviewSizes = params.get(android::CameraParameters::KEY_SUPPORTED_PREVIEW_SIZES);
-    const char* previewSize = params.get(android::CameraParameters::KEY_PREVIEW_SIZE);
-    const char* supportedVideoSizes = params.get(android::CameraParameters::KEY_SUPPORTED_VIDEO_SIZES);
-    const char* videoSize = params.get(android::CameraParameters::KEY_VIDEO_SIZE);
-
-    ALOGD("%s: supportedPreviewSizes [%s]", __FUNCTION__, supportedPreviewSizes);
-    ALOGD("%s: previewSizes [%s]", __FUNCTION__, previewSize);
-    ALOGD("%s: supportedVideoSizes [%s]", __FUNCTION__, supportedVideoSizes);
-    ALOGD("%s: videoSize [%s]", __FUNCTION__, videoSize);
-
-    if (id == CAM_ID_S5K5CCGX) {
-        if (frameworkWidth != -1 && frameworkHeight != -1) {
-            params.setVideoSize(frameworkWidth, frameworkHeight);
-
-            videoSize = params.get(android::CameraParameters::KEY_VIDEO_SIZE);
-            ALOGD("%s: Returning framework requested videoSize [%s]", __FUNCTION__, videoSize);
-        }
-    }
-
-    if (id == CAM_ID_S5K5BBGX) {
-        // Fix supported frame rates
-        const char* supportedFrameRates =
-                params.get(android::CameraParameters::KEY_SUPPORTED_PREVIEW_FRAME_RATES);
-        ALOGD("%s: supportedFrameRates [%s]", __FUNCTION__, supportedFrameRates);
-
-        // Fix supported video sizees
-        params.set(android::CameraParameters::KEY_SUPPORTED_VIDEO_SIZES, "640x480,800x600");
-        supportedVideoSizes =
-                params.get(android::CameraParameters::KEY_SUPPORTED_VIDEO_SIZES);
-        ALOGD("%s: Fixed up: supportedVideoSizes [%s]", __FUNCTION__, supportedVideoSizes);
-    }
-
-    if (id == CAM_ID_S5K5BBGX && front_preview_fps != -1) {
-        params.setPreviewFrameRate(front_preview_fps);
-        ALOGD("%s: Returning framework requested PreviewFrameRate [%d]",
-            __FUNCTION__, front_preview_fps);
-    }
 
     ensure_picture_format(params);
     drop_torch_mode(params);
 
     android::String8 strParams = params.flatten();
-    char *ret = strdup(strParams.string());
-
-    ALOGD("%s: get parameters fixed up", __FUNCTION__);
-    return ret;
-}
-
-static char *camera_fixup_setparams(int id, const char *settings, struct camera_device *device)
-{
-    android::CameraParameters params;
-    params.unflatten(android::String8(settings));
-
-    // fix params here
-    const char* supportedPreviewSizes = params.get(android::CameraParameters::KEY_SUPPORTED_PREVIEW_SIZES);
-    const char* previewSize = params.get(android::CameraParameters::KEY_PREVIEW_SIZE);
-    const char* supportedVideoSizes = params.get(android::CameraParameters::KEY_SUPPORTED_VIDEO_SIZES);
-    const char* videoSize = params.get(android::CameraParameters::KEY_VIDEO_SIZE);
-
-    ALOGD("%s: supportedPreviewSizes [%s]", __FUNCTION__, supportedPreviewSizes);
-    ALOGD("%s: previewSizes [%s]", __FUNCTION__, previewSize);
-    ALOGD("%s: supportedVideoSizes [%s]", __FUNCTION__, supportedVideoSizes);
-    ALOGD("%s: videoSize [%s]", __FUNCTION__, videoSize);
-
-    if (id == CAM_ID_S5K5CCGX) {
-        params.getVideoSize(&frameworkWidth, &frameworkHeight);
-        ALOGD("%s: Save framework configured videoSize [%dx%d]",
-            __FUNCTION__, frameworkWidth, frameworkHeight);
-    }
-
-    if (id == CAM_ID_S5K5BBGX) {
-        front_preview_fps = params.getPreviewFrameRate();
-        ALOGD("%s: Save framework configured PreviewFrameRate [%d]",
-            __FUNCTION__, front_preview_fps);
-    }
-
-    // Toggle flashlight based on flash-mode
-    if (params.get("flash-mode")) {
-        const char* flashMode = params.get(android::CameraParameters::KEY_FLASH_MODE);
-        if (strcmp(flashMode, "torch") == 0 || strcmp(flashMode, "on") == 0) {
-              system("echo 1 > " CAMERA_FLASH);
-        } else if (strcmp(flashMode, "off") == 0) {
-              system("echo 0 > " CAMERA_FLASH);
-        }
-    }
-
-    ensure_picture_format(params);
-    drop_torch_mode(params);
-
-    android::String8 strParams = params.flatten();
-    char *ret = strdup(strParams.string());
-
-    ALOGD("%s: set parameters fixed up", __FUNCTION__);
-    return ret;
+    return strdup(strParams.string());
 }
 
 /*******************************************************************
@@ -642,6 +533,13 @@ static int camera_preview_enabled(struct camera_device *device)
     return VENDOR_CALL(device, preview_enabled);
 }
 
+/*
+ * The HAL of Android 4.0 has no metadata mode: it accepts the request and keeps
+ * delivering the recording frames as pixel data. The recorder of Android 7 relies
+ * on the answer: with an accepted request it hands the frames to the encoder as
+ * graphic buffers, and the encoder fails on them ("Unsupported metadata type").
+ * Refusing makes the recorder use the pixel data instead.
+ */
 static int camera_store_meta_data_in_buffers(struct camera_device *device,
         int enable)
 {
@@ -651,7 +549,11 @@ static int camera_store_meta_data_in_buffers(struct camera_device *device,
     if (!device)
         return -EINVAL;
 
-    return VENDOR_CALL(device, store_meta_data_in_buffers, enable);
+    if (!enable)
+        return 0;
+
+    ALOGD("store_meta_data_in_buffers: refused, the HAL delivers recording frames as pixel data");
+    return -ENOSYS;
 }
 
 static int camera_start_recording(struct camera_device *device)
@@ -753,7 +655,7 @@ static int camera_set_parameters(struct camera_device *device,
         return -EINVAL;
 
     char *tmp = NULL;
-    tmp = camera_fixup_setparams(CAMERA_ID(device), params, device);
+    tmp = camera_fixup_params(params);
 
 #ifdef LOG_PARAMETERS
     __android_log_write(ANDROID_LOG_VERBOSE, LOG_TAG, tmp);
@@ -778,7 +680,7 @@ static char *camera_get_parameters(struct camera_device *device)
     __android_log_write(ANDROID_LOG_VERBOSE, LOG_TAG, params);
 #endif
 
-    char *tmp = camera_fixup_getparams(CAMERA_ID(device), params);
+    char *tmp = camera_fixup_params(params);
     VENDOR_CALL(device, put_parameters, params);
     params = tmp;
 
@@ -811,6 +713,12 @@ static int camera_send_command(struct camera_device *device,
      * against Android 4.0 rejects it, which fails the whole capture request. */
     if (cmd == CAMERA_CMD_ENABLE_FOCUS_MOVE_MSG)
         return 0;
+
+    /* The recorder accepts a refusal of these two; the HAL knows neither. */
+    if (cmd == CAMERA_CMD_SET_VIDEO_BUFFER_COUNT || cmd == CAMERA_CMD_SET_VIDEO_FORMAT) {
+        ALOGD("send_command: command %d not passed to the HAL", cmd);
+        return -ENOSYS;
+    }
 
     return VENDOR_CALL(device, send_command, cmd, arg1, arg2);
 }
@@ -911,7 +819,6 @@ static int camera_device_open(const hw_module_t *module, const char *name,
             goto fail;
         }
         memset(camera_device, 0, sizeof(*camera_device));
-        camera_device->id = cameraid;
 
         rv = gVendorModule->common.methods->open(
                     (const hw_module_t*)gVendorModule, name,

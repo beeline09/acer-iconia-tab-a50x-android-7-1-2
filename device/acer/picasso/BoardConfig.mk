@@ -2,6 +2,17 @@
 # (single include)
 include device/samsung/p4-common/BoardConfigCommon.mk
 
+# The camera HAL1 of this device delivers recording frames as pixel data, not as
+# gralloc handles: the recorder must not be built for the latter
+# (CAMCORDER_GRALLOC_SOURCE, see patches/frameworks__av.patch). The flag of
+# p4-common stays: it keeps the camera service inside mediaserver.
+TARGET_CAMCORDER_GRALLOC_SOURCE := false
+
+# Video is encoded in software (Tegra 2 has no hardware encoder): the fastest
+# speed preset of the H.264 encoder takes 10 to 15 frames per second at 640x480,
+# the normal one 5 (see patches/frameworks__av.patch, codecs/avcenc).
+TARGET_SW_AVC_ENC_FASTEST := true
+
 TARGET_BOOTLOADER_BOARD_NAME := picasso
 TARGET_BOARD_INFO_DEVICE := picasso
 TARGET_OTA_ASSERT_DEVICE := picasso,a500
