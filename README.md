@@ -6,7 +6,7 @@
 [magisk-picasso-noNEON](https://github.com/beeline09/magisk-picasso-noNEON).
 
 **База — официальная AOSP `android-7.1.2_r8`.** `setup.sh` превращает её в дерево прошивки:
-по одному патчу на проект (27 патчей — правки порта), device-деревья, hardware, vendor
+по одному патчу на проект (28 патчей — правки порта), device-деревья, hardware, vendor
 и четыре проекта, которых нет в манифесте AOSP.
 
 **Проверено** (28.11.2026): сборка из чистого клона на чистом дереве r8 даёт ту же систему,
@@ -50,7 +50,7 @@ acer-iconia-tab-a50x-android-7-1-2/
 ├── hardware/
 │   ├── broadcom/             ← драйверы Wi-Fi/BT bcmdhd (исходники)
 │   └── libhardware_legacy/   ← Wi-Fi HAL (wifi_set_mode)
-├── patches/                  ← по одному патчу на проект (27): полный diff
+├── patches/                  ← по одному патчу на проект (28): полный diff
 │   │                            «чистый android-7.1.2_r8 → прошивка»
 │   └── bionic.patch, frameworks__base.patch, system__bt.patch, …
 ├── aosp-gaps/                ← проекты, которые repo sync «молча пропускает»
@@ -171,6 +171,8 @@ python3 /path/to/repo/tools/make-full-zip.py ~/aosp my-rom.zip
 | Wi-Fi HAL wifi_set_mode | hardware/libhardware_legacy в репо |
 | демон из старой прошивки — не-PIE, линкер 7.1 его отвергает | список исключений для линкера: `device/acer/picasso/linker/` + `LINKER_NON_PIE_EXECUTABLES_HEADER_DIR` в BoardConfig |
 | правила из `init.p3.rc` (p4-common) не действуют | init этот файл не импортирует; правила picasso — в `init.picasso.rc` и `/system/etc/init/picasso-*.rc` |
+| штатное приложение «Музыка» падает при запуске | AOSP 7.1 открывает его настройки с `MODE_WORLD_READABLE`, который запрещён с Android 7 — патч `packages__apps__Music.patch` |
+| в меню нет значка «Файлы» | обозреватель файлов DocumentsUI в AOSP подписан «Загрузки» — оверлей `device/acer/picasso/overlay/` |
 | CWM abort: zip-флаги | python-zipfile, flags 0x0, БЕЗ подписи, update-binary первый |
 | CWM abort: нет update-binary | tools/update-binary (edify ELF) в zip |
 

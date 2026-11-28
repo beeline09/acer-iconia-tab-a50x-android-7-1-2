@@ -1,0 +1,11 @@
+--- a/packages/apps/Music/src/com/android/music/MediaPlaybackService.java
++++ b/packages/apps/Music/src/com/android/music/MediaPlaybackService.java
+@@ -335,7 +335,7 @@
+                 | RemoteControlClient.FLAG_KEY_MEDIA_STOP;
+         mRemoteControlClient.setTransportControlFlags(flags);
+         
+-        mPreferences = getSharedPreferences("Music", MODE_WORLD_READABLE | MODE_WORLD_WRITEABLE);
++        mPreferences = getSharedPreferences("Music", MODE_PRIVATE);
+         mCardId = MusicUtils.getCardId(this);
+         
+         registerExternalStorageListener();

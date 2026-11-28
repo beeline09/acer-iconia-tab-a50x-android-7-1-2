@@ -8,6 +8,9 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.carrier=wifi-only \
     ro.hardware=picasso
 
+# Resource overlays of the device (the launcher label of the system file browser)
+PRODUCT_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
+
 # Phase 1b-3: ramdisk init files, wifi nvram, touch idc
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init.picasso.rc:root/init.picasso.rc \
